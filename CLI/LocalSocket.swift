@@ -13,7 +13,7 @@ import Security
 /// which let any local process advertise a service or accept a session.
 enum LocalSocket {
     /// The iMCP app's bundle identifier, which names its caches directory.
-    static let appBundleIdentifier = "co.dododo.iMCP"
+    static let appBundleIdentifier = "com.jkzh40.iMCP"
 
     /// The name of the socket file in the app's caches directory.
     static let fileName = "imcp.sock"

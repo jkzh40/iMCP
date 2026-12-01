@@ -26,7 +26,7 @@ final class LocalSocketTests: XCTestCase {
     func testPathIsInUserCachesForAppBundleIdentifier() {
         XCTAssertEqual(
             LocalSocket.path(homeDirectory: "/Users/someone"),
-            "/Users/someone/Library/Caches/co.dododo.iMCP/imcp.sock"
+            "/Users/someone/Library/Caches/com.jkzh40.iMCP/imcp.sock"
         )
     }
 
@@ -52,7 +52,7 @@ final class LocalSocketTests: XCTestCase {
         )
         XCTAssertEqual(
             CodeRequirement.releaseServer,
-            #"anchor apple generic and identifier "co.dododo.iMCP" and certificate leaf[subject.OU] = "ZAVJ65P2T8""#
+            #"anchor apple generic and identifier "com.jkzh40.iMCP" and certificate leaf[subject.OU] = "ZAVJ65P2T8""#
         )
     }
 
@@ -63,7 +63,7 @@ final class LocalSocketTests: XCTestCase {
         )
         XCTAssertEqual(
             CodeRequirement.debugServer,
-            #"(\#(CodeRequirement.releaseServer)) or identifier "co.dododo.iMCP" or identifier "iMCP""#
+            #"(\#(CodeRequirement.releaseServer)) or identifier "com.jkzh40.iMCP" or identifier "iMCP""#
         )
         XCTAssertEqual(CodeRequirement.client, CodeRequirement.debugClient)
         XCTAssertEqual(CodeRequirement.server, CodeRequirement.debugServer)

@@ -631,7 +631,7 @@ iMCP is a macOS app that bundles a command-line executable, `imcp-server`.
 
 The app and CLI communicate over a Unix domain socket
 in the user's caches directory, at
-`~/Library/Caches/co.dododo.iMCP/imcp.sock`.
+`~/Library/Caches/com.jkzh40.iMCP/imcp.sock`.
 Only the user can connect to it.
 The CLI derives that path from the app's bundle identifier,
 so it needs no network access or service discovery.
@@ -639,7 +639,7 @@ Before either side sends anything,
 it reads the other's audit token from the socket
 and checks the other's code signature.
 The CLI accepts only an app signed by team `ZAVJ65P2T8`
-with the identifier `co.dododo.iMCP`,
+with the identifier `com.jkzh40.iMCP`,
 and the app accepts only a CLI signed by the same team
 with the identifier `imcp-server`.
 Requests from MCP clients are read by the CLI from `stdin`
@@ -653,7 +653,7 @@ Debug builds made with `CODE_SIGNING_ALLOWED=NO` are signed ad hoc,
 so they have no team to check.
 In Debug builds only,
 each side also accepts a peer that has the expected identifier
-(`imcp-server`, or `iMCP` or `co.dododo.iMCP` for the app).
+(`imcp-server`, or `iMCP` or `com.jkzh40.iMCP` for the app).
 Any process can claim an identifier,
 so don't use Debug builds with your own data.
 Release builds don't contain this code.
@@ -872,7 +872,7 @@ click Open iMCP… to open iMCP's Pair with iMCP Helper window,
 then paste the code and click Pair.
 The button opens the URL `imcp://pair`, which carries no data;
 iMCP only opens its pairing window for it.
-The helper opens that URL only with the app that has iMCP's bundle ID, `co.dododo.iMCP`,
+The helper opens that URL only with the app that has iMCP's bundle ID, `com.jkzh40.iMCP`,
 preferring the running copy, and not with a copy that doesn't declare the `imcp` scheme;
 otherwise, for example if you built iMCP with another bundle ID,
 the helper tells you to choose Pair… in Settings > Home instead.
