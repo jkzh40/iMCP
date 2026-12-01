@@ -973,8 +973,8 @@ final class HomeHelperLocatorTests: XCTestCase {
     }
 
     func testInstallLocations() {
-        // The sandbox can't read ~/Applications without a user selection,
-        // so only /Applications is searched automatically.
+        // Only /Applications is searched automatically.
+        // A helper elsewhere is found once the user chooses it.
         XCTAssertEqual(
             HomeHelperLocator.installLocations.map(\.path),
             ["/Applications/iMCP Helper.app"]

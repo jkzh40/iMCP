@@ -4,9 +4,7 @@ import os
 extension FileManager {
     /// The user's home folder, read from the password database.
     ///
-    /// In the App Sandbox,
-    /// `NSHomeDirectory()` and `homeDirectoryForCurrentUser` return the app's container,
-    /// and the home folder is not always `/Users/<name>`:
+    /// The home folder is not always `/Users/<name>`:
     /// it can be moved, for example to another volume.
     static let userHomeDirectoryURL = URL(
         fileURLWithPath: getpwuid(getuid())?.pointee.pw_dir.map { String(cString: $0) } ?? "/Users/\(NSUserName())",

@@ -1,10 +1,9 @@
-import AppKit
+import Foundation
 import OSLog
 import TSRP
-import UniformTypeIdentifiers
 
 private let log = Logger.service("voiceMemos")
-private let recordingsBookmarkKey: String = "me.mattt.iMCP.voiceMemosRecordingsBookmark"
+private let missingGrant = FullDiskAccess.MissingGrant(data: "the Voice Memos library")
 private let databaseFileName = "CloudRecordings.db"
 private let defaultLimit = 30
 private let defaultAudioMaxBytes = 25 * 1024 * 1024
@@ -14,27 +13,19 @@ private let maxAudioMaxBytes = 100 * 1024 * 1024
 /// including recordings synced from other devices through iCloud.
 ///
 /// [TSRP](https://github.com/mattt/TSRP) reads the library;
-/// this service asks for access to it and describes the results.
-final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
+/// this service checks that iMCP can read it and describes the results.
+final class VoiceMemosService: Service {
     static let shared = VoiceMemosService()
 
     func activate() async throws {
-        log.debug("Starting voice memos service activation")
-        try await requestRecordingsAccess()
-        log.debug("Successfully activated voice memos service")
+        guard canAccessStore else {
+            await FullDiskAccess.showMissingGrantAlert(for: missingGrant)
+            throw missingGrant
+        }
     }
 
     var isActivated: Bool {
-        get async {
-            var isActivated = canAccessStoreAtDefaultPath
-            // Only probe the bookmark when one exists, so polling a Mac that has
-            // not granted access yet does not log an error every time.
-            if UserDefaults.standard.data(forKey: recordingsBookmarkKey) != nil {
-                isActivated = isActivated || canAccessStoreUsingBookmark
-            }
-            log.debug("Voice memos service activation status: \(isActivated)")
-            return isActivated
-        }
+        get async { canAccessStore }
     }
 
     var tools: [Tool] {
@@ -126,7 +117,7 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
             }
             let folderName = try self.argument("folder", in: arguments, as: \.stringValue)
 
-            try await self.requestRecordingsAccess()
+            try self.checkRecordingsAccess()
             return try await self.withStore { store in
                 if let folderName {
                     request.folder = try await self.folderID(named: folderName, in: store)
@@ -177,7 +168,7 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
             let id = try self.recordingIdentifier(from: arguments)
             let includesTimestamps =
                 try self.argument("timestamps", in: arguments, as: \.boolValue) ?? false
-            try await self.requestRecordingsAccess()
+            try self.checkRecordingsAccess()
 
             let transcript = try await self.withStore { store -> TSRP.Transcript in
                 let recording = try await store.recording(for: id)
@@ -230,7 +221,7 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
             guard maxBytes >= 1, maxBytes <= maxAudioMaxBytes else {
                 throw ArgumentError.invalid("maxBytes must be between 1 and \(maxAudioMaxBytes)")
             }
-            try await self.requestRecordingsAccess()
+            try self.checkRecordingsAccess()
 
             let audio = try await self.withStore { store -> (mimeType: String, data: Data) in
                 let recording = try await store.recording(for: id)
@@ -256,39 +247,14 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
         TSRP.Store.defaultRoot
     }
 
-    /// Ensures the Voice Memos library is readable, asking the user to grant access if needed.
+    /// Throws unless the Voice Memos library is readable.
     ///
     /// The grant has to cover the `Recordings` folder, not just the database file.
     /// The library is a WAL-mode SQLite database, so SQLite also opens the `-wal` and
     /// `-shm` files next to it, and the audio files, which hold the transcripts,
-    /// sit beside the database. A bookmark on the file alone would leave them unreadable.
-    private func requestRecordingsAccess() async throws {
-        if canAccessStoreAtDefaultPath {
-            log.debug("Using voice memos library at default path")
-            return
-        }
-
-        if canAccessStoreUsingBookmark {
-            log.debug("Using voice memos library from stored bookmark")
-            return
-        }
-
-        log.debug("Opening folder picker for manual voice memos library selection")
-        guard try await showRecordingsAccessAlert() else {
-            throw RecordingsAccessError.userDeclinedAccess
-        }
-
-        guard let selectedURL = try await showFolderPicker() else {
-            // Dismissing the picker is the same answer as Cancel on the alert.
-            throw RecordingsAccessError.userDeclinedAccess
-        }
-
-        guard FileManager.default.isReadableFile(atPath: databaseURL(in: selectedURL).path) else {
-            throw RecordingsAccessError.fileNotReadable
-        }
-
-        try storeBookmark(for: selectedURL)
-        log.debug("Granted access to voice memos library")
+    /// sit beside the database.
+    private func checkRecordingsAccess() throws {
+        guard canAccessStore else { throw missingGrant }
     }
 
     /// Returns an optional argument, or throws if it is present with the wrong type.
@@ -328,86 +294,18 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
         return match.id
     }
 
-    private var canAccessStoreAtDefaultPath: Bool {
-        return FileManager.default.isReadableFile(atPath: databaseURL(in: defaultRecordingsDirectory).path)
-    }
-
-    private var canAccessStoreUsingBookmark: Bool {
-        do {
-            let url = try resolveBookmarkedRecordingsDirectory()
-            return try withSecurityScopedAccess(url) { _ in
-                FileManager.default.isReadableFile(atPath: databaseURL(in: url).path)
-            }
-        } catch {
-            log.error(
-                "Error accessing voice memos library with bookmark: \(error.localizedDescription)"
-            )
-            return false
-        }
-    }
-
-    private func databaseURL(in directory: URL) -> URL {
-        return directory.appendingPathComponent(databaseFileName)
-    }
-
-    private func resolveBookmarkedRecordingsDirectory() throws -> URL {
-        guard
-            let bookmarkData = UserDefaults.standard.data(forKey: recordingsBookmarkKey)
-        else {
-            throw RecordingsAccessError.noBookmarkFound
-        }
-
-        var isStale = false
-        let url = try URL(
-            resolvingBookmarkData: bookmarkData,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
+    private var canAccessStore: Bool {
+        FileManager.default.isReadableFile(
+            atPath: defaultRecordingsDirectory.appendingPathComponent(databaseFileName).path
         )
-        if isStale {
-            // A stale bookmark still resolves, but it must be recreated and stored again.
-            // If that fails, this resolution still works, so keep it and retry next time.
-            log.debug("Renewing the stale Voice Memos folder bookmark")
-            do {
-                try withSecurityScopedAccess(url, storeBookmark)
-            } catch {
-                log.error("Failed to renew the Voice Memos folder bookmark: \(error.localizedDescription)")
-            }
-        }
-        return url
     }
 
-    private func withSecurityScopedAccess<T>(_ url: URL, _ operation: (URL) throws -> T) throws -> T {
-        guard url.startAccessingSecurityScopedResource() else {
-            log.error("Failed to start accessing security-scoped resource")
-            throw RecordingsAccessError.securityScopeAccessFailed
-        }
-        defer { url.stopAccessingSecurityScopedResource() }
-        return try operation(url)
-    }
-
-    /// Runs an operation on a store inside the grant for the bookmarked folder,
-    /// or for the library at the default path when nothing is bookmarked.
+    /// Runs an operation on the store.
     ///
-    /// The bookmark comes first whenever one exists: while another call holds the grant,
-    /// the default path is readable too, but it stops being readable when that call ends,
-    /// so each call holds a grant of its own.
-    /// Each store call finishes its database and file work before it returns,
-    /// so the grant must stay open until the operation returns.
     /// Errors from TSRP are rethrown as `StoreError`, which describes them for the client.
     private func withStore<T>(_ operation: (TSRP.Store) async throws -> T) async throws -> T {
         do {
-            guard UserDefaults.standard.data(forKey: recordingsBookmarkKey) != nil else {
-                return try await operation(TSRP.Store(root: defaultRecordingsDirectory))
-            }
-
-            let directory = try resolveBookmarkedRecordingsDirectory()
-            guard directory.startAccessingSecurityScopedResource() else {
-                log.error("Failed to start accessing security-scoped resource")
-                throw RecordingsAccessError.securityScopeAccessFailed
-            }
-            defer { directory.stopAccessingSecurityScopedResource() }
-            return try await operation(TSRP.Store(root: directory))
+            return try await operation(TSRP.Store(root: defaultRecordingsDirectory))
         } catch let error as TSRP.VoiceMemosError {
             throw StoreError(underlying: error)
         }
@@ -417,32 +315,6 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
 
     // The server reports a tool's error by interpolating it,
     // so each error type describes itself with its readable message.
-    private enum RecordingsAccessError: LocalizedError, CustomStringConvertible {
-        case noBookmarkFound
-        case securityScopeAccessFailed
-        case userDeclinedAccess
-        case invalidFolderSelected
-        case fileNotReadable
-
-        var description: String { localizedDescription }
-
-        var errorDescription: String? {
-            switch self {
-            case .noBookmarkFound:
-                return "No stored bookmark found for Voice Memos library access"
-            case .securityScopeAccessFailed:
-                return "Failed to access security-scoped resource"
-            case .userDeclinedAccess:
-                return "User declined to grant access to the Voice Memos library"
-            case .invalidFolderSelected:
-                return
-                    "Voice Memos library access denied or the selection is not the Recordings folder"
-            case .fileNotReadable:
-                return "The selected folder has no readable \(databaseFileName)"
-            }
-        }
-    }
-
     private enum ArgumentError: LocalizedError, CustomStringConvertible {
         case invalid(String)
 
@@ -495,10 +367,10 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
             switch underlying {
             case .storeNotFound:
                 return
-                    "The selected folder has no Voice Memos library; switch Voice Memos off and on in the iMCP menu and select the Recordings folder"
+                    "There is no Voice Memos library in ~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings. Open Voice Memos on this Mac once, then try again."
             case .storeNotReadable:
-                return
-                    "The Voice Memos library or its write-ahead log files cannot be read; switch Voice Memos off and on in the iMCP menu to grant the Recordings folder again"
+                return FullDiskAccess.MissingGrant(data: "the Voice Memos library or its write-ahead log files")
+                    .localizedDescription
             case .audioFileNotFound(let id):
                 return
                     "The audio file of the recording with identifier \(id) is not on this Mac; open the recording in Voice Memos to download it"
@@ -508,72 +380,6 @@ final class VoiceMemosService: NSObject, Service, NSOpenSavePanelDelegate {
                 return underlying.localizedDescription
             }
         }
-    }
-
-    // MARK: - UI
-
-    @MainActor
-    private func showRecordingsAccessAlert() async throws -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Voice Memos Access Required"
-        alert.informativeText = """
-            To read your voice memos, iMCP needs access to their Recordings folder: \
-            the database, its write-ahead log, and the audio files next to it.
-
-            Next, select the `Recordings` folder and click "Grant Access".
-            """
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    /// Returns the selected folder, or nil when the user dismisses the panel.
-    @MainActor
-    private func showFolderPicker() async throws -> URL? {
-        let openPanel = NSOpenPanel()
-        openPanel.delegate = self
-        openPanel.message =
-            "Please select your Voice Memos folder (~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings)"
-        openPanel.prompt = "Grant Access"
-        openPanel.directoryURL = defaultRecordingsDirectory.deletingLastPathComponent()
-        openPanel.allowsMultipleSelection = false
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = false
-        openPanel.showsHiddenFiles = true
-
-        guard openPanel.runModal() == .OK, let url = openPanel.url else {
-            return nil
-        }
-        guard isRecordingsDirectory(url) else {
-            throw RecordingsAccessError.invalidFolderSelected
-        }
-
-        return url
-    }
-
-    private func storeBookmark(for url: URL) throws {
-        let bookmarkData = try url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        UserDefaults.standard.set(bookmarkData, forKey: recordingsBookmarkKey)
-        log.debug("Successfully created and stored bookmark")
-    }
-
-    private func isRecordingsDirectory(_ url: URL) -> Bool {
-        return url.lastPathComponent == "Recordings"
-    }
-
-    // NSOpenSavePanelDelegate method to constrain the selection to the Recordings folder
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        let shouldEnable = isRecordingsDirectory(url)
-        log.debug(
-            "File selection panel: \(shouldEnable ? "enabling" : "disabling") URL: \(url.path)"
-        )
-        return shouldEnable
     }
 }
 

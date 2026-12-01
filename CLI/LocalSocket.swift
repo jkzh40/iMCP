@@ -599,7 +599,6 @@ enum CodeRequirement {
     ///
     /// - Parameter usesDynamicCode: Whether to validate the process
     ///   from the code directory that the kernel holds for it.
-    ///   A sandboxed caller needs this to validate a process outside its container.
     static func check(auditToken: audit_token_t, against requirement: String, usesDynamicCode: Bool) throws {
         let compiled = try compile(requirement)
         let tokenData = withUnsafeBytes(of: auditToken) { Data($0) }

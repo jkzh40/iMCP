@@ -321,10 +321,10 @@ remove the client in "Settings" > "Clients" and trust it again.
 Mail store access uses [Envelope](https://github.com/mattt/Envelope),
 which reads the local index and message files
 and selects readable content with its internal MIME reader.
-iMCP manages folder access, tool arguments, JSON output, and composition.
+iMCP manages tool arguments, JSON output, and composition.
 
-Mail reading requires access to `~/Library/Mail`.
-If folder access is unavailable, `mail_compose` can still open a compose window
+Mail reading requires [Full Disk Access](#full-disk-access) to read `~/Library/Mail`.
+Without it, `mail_compose` can still open a compose window
 in the default email app.
 It does not save or send a message.
 
@@ -658,37 +658,29 @@ For this project, we created what became
 for Model Context Protocol servers and clients.
 The app uses this package to handle proxied requests from MCP clients.
 
+### Full Disk Access
+
+iMCP runs without App Sandbox
+and reads the databases of Messages, Notes, Mail, Phone, Voicemail, and Voice Memos directly.
+macOS protects those folders with Full Disk Access.
+Turn on iMCP in System Settings > Privacy & Security > Full Disk Access.
+When you turn on one of these services without the grant,
+iMCP offers to open that pane,
+and its tools report the missing grant instead of asking.
+
 ### iMessage Database Access
 
 Apple doesn't provide public APIs for accessing your messages.
 However, the Messages app on macOS stores data in a SQLite database located at
 `~/Library/Messages/chat.db`.
-
-iMCP runs in [App Sandbox][app-sandbox],
-which limits its access to user data and system resources.
-When you go to enable the Messages service,
-you'll be prompted to select your `~/Library/Messages` folder through the standard file picker.
-When you do, macOS adds that folder to the app's sandbox.
-[`NSOpenPanel`][nsopenpanel] is magic like that.
-The folder matters: `chat.db` is a WAL-mode database,
+`chat.db` is a WAL-mode database,
 and Messages writes every new message to `chat.db-wal` next to it first,
 only folding the log into `chat.db` at a checkpoint every few MB —
 often hours later.
-A grant on `chat.db` alone (what earlier versions asked for)
-leaves that log unreadable, so the newest messages were missing until then.
-If you granted `chat.db` with an earlier version, Messages keeps working from the last checkpoint;
-switch Messages off and on in the iMCP menu to grant the folder instead.
-
-Attachment files are a separate matter.
-The sandbox walls off `~/Library/Messages/Attachments` from a grant on its parent folder,
-so reading message attachments (`messages_attachment_read`)
-asks for that subfolder through the same picker —
-a second, read-only grant of its own.
-Granting it is optional:
-declining leaves `messages_attachment_read` unable to read files,
-while everything else keeps working.
-If you granted the Messages folder before attachments were supported,
-switch Messages off and on in the iMCP menu to be asked for it.
+iMCP reads the database together with its log,
+so the newest messages are visible right away.
+Message attachments (`messages_attachment_read`) are read
+from `~/Library/Messages/Attachments` only.
 
 But opening the iMessage database is just half the battle.
 Over the past few years,
@@ -705,9 +697,7 @@ and [blog post about reverse-engineering `typedstream`][typedstream-blog-post].
 
 Call history synced from your iPhone lives in a SQLite database at
 `~/Library/Application Support/CallHistoryDB/CallHistory.storedata`.
-Recent calls sit in its write-ahead log next to the store file,
-so the Phone service asks you to open the `CallHistoryDB` folder
-rather than the file alone.
+Recent calls sit in its write-ahead log next to the store file.
 
 ### Visual Voicemail Database Access
 
@@ -715,16 +705,13 @@ Voicemails synced from your iPhone by the Phone app (on macOS 26 and later)
 live in a SQLite database at
 `~/Library/Group Containers/group.com.apple.FaceTime/com.apple.facetimemessagestored/Data Store/FaceTimeMessageStore-local.sqlitedb`.
 The store is a write-ahead log database, and the message audio sits in an `Assets`
-tree beside it, so the Voicemail service asks you to open the `Data Store` folder
-rather than the file alone.
+tree beside it.
 
 ### Voice Memos Library Access
 
 Voice Memos keeps its library in a SQLite database at
 `~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings/CloudRecordings.db`.
-The audio files sit beside the database,
-so the Voice Memos service asks you to open the `Recordings` folder
-rather than the file alone.
+The audio files sit beside the database.
 Voice Memos writes each transcript into the audio file of its recording,
 so a recording has a transcript only when its audio is on your Mac.
 
@@ -738,9 +725,7 @@ which keep them in different places.
 Apple doesn't provide public APIs for accessing your notes, either.
 The Notes app keeps them in a SQLite database at
 `~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite`.
-Recent edits sit in its write-ahead log,
-so the Notes service asks you to open the `group.com.apple.notes` folder
-rather than the file alone.
+Recent edits sit in its write-ahead log.
 iMCP reads notes from the database and never writes to it.
 
 Each note's contents are stored as a gzip-compressed protocol buffer:
@@ -1086,7 +1071,6 @@ See the LICENSE file for more info.
 iMessage® is a registered trademark of Apple Inc.
 This project is not affiliated with, endorsed, or sponsored by Apple Inc.
 
-[app-sandbox]: https://developer.apple.com/documentation/security/app-sandbox
 [apple-cloud-notes-parser]: https://github.com/threeplanetssoftware/apple_cloud_notes_parser
 [chatgpt-app]: https://chatgpt.com/download
 [claude-app]: https://claude.ai/download
@@ -1104,7 +1088,6 @@ This project is not affiliated with, endorsed, or sponsored by Apple Inc.
 [mcp-clients]: https://modelcontextprotocol.io/clients
 [mcp-transports]: https://modelcontextprotocol.io/docs/concepts/architecture#transport-layer
 [notesutils]: https://github.com/dunhamsteve/notesutils
-[nsopenpanel]: https://developer.apple.com/documentation/appkit/nsopenpanel
 [ontology]: https://github.com/mattt/Ontology
 [schema.org]: https://schema.org
 [swift-sdk]: https://github.com/modelcontextprotocol/swift-sdk

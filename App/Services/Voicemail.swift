@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OSLog
 
 private let log = Logger.service("voicemail")
@@ -6,18 +6,17 @@ private let dataStoreDirectoryPath = FileManager.userHomeDirectoryURL
     .appendingPathComponent(
         "Library/Group Containers/group.com.apple.FaceTime/com.apple.facetimemessagestored/Data Store"
     ).path
-private let dataStoreBookmarkKey: String = "me.mattt.iMCP.voicemailDataStoreBookmark"
+private let missingGrant = FullDiskAccess.MissingGrant(data: "the voicemail store")
 private let defaultLimit = 30
 
 /// Reads voicemails synced to the Mac by the Phone app on macOS 26 and later,
 /// including FaceTime audio and video messages.
-final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
+final class VoicemailService: Service {
     static let shared = VoicemailService()
 
     /// Whether this Mac can run the Phone app that creates the voicemail store
-    /// (macOS 26 and later). The app sandbox hides the store until access is granted,
-    /// so registration cannot rely on the store being present at the default path;
-    /// activation requests the grant instead.
+    /// (macOS 26 and later). Full Disk Access hides the store until it is granted,
+    /// so registration cannot rely on the store being present at the default path.
     static var isSupported: Bool {
         if #available(macOS 26.0, *) { return true }
         return false
@@ -28,22 +27,14 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
     }
 
     func activate() async throws {
-        log.debug("Starting voicemail service activation")
-        try await requestDataStoreAccess()
-        log.debug("Successfully activated voicemail service")
+        guard canAccessStore else {
+            await FullDiskAccess.showMissingGrantAlert(for: missingGrant)
+            throw missingGrant
+        }
     }
 
     var isActivated: Bool {
-        get async {
-            var isActivated = canAccessStoreAtDefaultPath
-            // Only probe the bookmark when one exists, so polling a Mac that has
-            // not granted access yet does not log an error every time.
-            if UserDefaults.standard.data(forKey: dataStoreBookmarkKey) != nil {
-                isActivated = isActivated || canAccessStoreUsingBookmark
-            }
-            log.debug("Voicemail service activation status: \(isActivated)")
-            return isActivated
-        }
+        get async { canAccessStore }
     }
 
     var tools: [Tool] {
@@ -141,7 +132,7 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
                 )
             }
 
-            try await self.requestDataStoreAccess()
+            try self.checkDataStoreAccess()
             let voicemails = try self.withStore { try $0.fetch(request) }
 
             return [
@@ -172,7 +163,7 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
             )
         ) { arguments in
             let id = try self.messageIdentifier(from: arguments)
-            try await self.requestDataStoreAccess()
+            try self.checkDataStoreAccess()
 
             let transcript = try self.withStore { store -> VoicemailTranscript in
                 guard let message = try store.message(id: id) else {
@@ -217,7 +208,7 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
             )
         ) { arguments in
             let id = try self.messageIdentifier(from: arguments)
-            try await self.requestDataStoreAccess()
+            try self.checkDataStoreAccess()
 
             let audio = try self.withStore { store -> (mimeType: String, data: Data)? in
                 guard let message = try store.message(id: id) else {
@@ -243,39 +234,14 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
 
     // MARK: - Data Store Access
 
-    /// Ensures the voicemail store is readable, asking the user to grant access if needed.
+    /// Throws unless the voicemail store is readable.
     ///
     /// The grant has to cover the `Data Store` folder, not just the database file.
     /// The store is a WAL-mode SQLite database, so SQLite also opens the `-wal` and
     /// `-shm` files next to it, and the message audio lives in the `Assets` tree
-    /// beside the database. A bookmark on the file alone would leave both unreadable.
-    private func requestDataStoreAccess() async throws {
-        if canAccessStoreAtDefaultPath {
-            log.debug("Using voicemail store at default path")
-            return
-        }
-
-        if canAccessStoreUsingBookmark {
-            log.debug("Using voicemail store from stored bookmark")
-            return
-        }
-
-        log.debug("Opening folder picker for manual voicemail store selection")
-        guard try await showDataStoreAccessAlert() else {
-            throw DataStoreAccessError.userDeclinedAccess
-        }
-
-        guard let selectedURL = try await showFolderPicker() else {
-            // Dismissing the picker is the same answer as Cancel on the alert.
-            throw DataStoreAccessError.userDeclinedAccess
-        }
-
-        guard FileManager.default.isReadableFile(atPath: databaseURL(in: selectedURL).path) else {
-            throw DataStoreAccessError.fileNotReadable
-        }
-
-        try storeBookmark(for: selectedURL)
-        log.debug("Granted access to voicemail store")
+    /// beside the database.
+    private func checkDataStoreAccess() throws {
+        guard canAccessStore else { throw missingGrant }
     }
 
     /// Returns an optional argument, or throws if it is present with the wrong type.
@@ -305,109 +271,15 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
         throw ArgumentError.invalid("id must be the identifier of a voicemail")
     }
 
-    private var canAccessStoreAtDefaultPath: Bool {
-        return FileManager.default.isReadableFile(atPath: VoicemailService.defaultDatabasePath)
+    private var canAccessStore: Bool {
+        FileManager.default.isReadableFile(atPath: VoicemailService.defaultDatabasePath)
     }
 
-    private var canAccessStoreUsingBookmark: Bool {
-        do {
-            let url = try resolveBookmarkedStoreDirectory()
-            return try withSecurityScopedAccess(url) { _ in
-                FileManager.default.isReadableFile(atPath: databaseURL(in: url).path)
-            }
-        } catch {
-            log.error(
-                "Error accessing voicemail store with bookmark: \(error.localizedDescription)"
-            )
-            return false
-        }
-    }
-
-    private func databaseURL(in directory: URL) -> URL {
-        return directory.appendingPathComponent(VoicemailStore.databaseFileName)
-    }
-
-    private func resolveBookmarkedStoreDirectory() throws -> URL {
-        guard
-            let bookmarkData = UserDefaults.standard.data(forKey: dataStoreBookmarkKey)
-        else {
-            throw DataStoreAccessError.noBookmarkFound
-        }
-
-        var isStale = false
-        let url = try URL(
-            resolvingBookmarkData: bookmarkData,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        )
-        if isStale {
-            // A stale bookmark still resolves, but it must be recreated and stored again.
-            // If that fails, this resolution still works, so keep it and retry next time.
-            log.debug("Renewing the stale voicemail store bookmark")
-            do {
-                try withSecurityScopedAccess(url, storeBookmark)
-            } catch {
-                log.error("Failed to renew the voicemail store bookmark: \(error.localizedDescription)")
-            }
-        }
-        return url
-    }
-
-    private func withSecurityScopedAccess<T>(_ url: URL, _ operation: (URL) throws -> T) throws -> T {
-        guard url.startAccessingSecurityScopedResource() else {
-            log.error("Failed to start accessing security-scoped resource")
-            throw DataStoreAccessError.securityScopeAccessFailed
-        }
-        defer { url.stopAccessingSecurityScopedResource() }
-        return try operation(url)
-    }
-
-    /// Runs an operation on the store inside the grant for the bookmarked folder,
-    /// or at the default path when nothing is bookmarked.
-    ///
-    /// The bookmark comes first whenever one exists: while another call holds the grant,
-    /// the default path is readable too, but it stops being readable when that call ends,
-    /// so each call holds a grant of its own.
     private func withStore<T>(_ operation: (VoicemailStore) throws -> T) throws -> T {
-        guard UserDefaults.standard.data(forKey: dataStoreBookmarkKey) != nil else {
-            return try operation(VoicemailStore(directoryPath: dataStoreDirectoryPath))
-        }
-
-        let directory = try resolveBookmarkedStoreDirectory()
-
-        // The grant must stay open until the last read:
-        // SQLite opens the write-ahead log lazily on the first statement.
-        return try withSecurityScopedAccess(directory) { url in
-            try operation(VoicemailStore(directoryPath: url.path))
-        }
+        try operation(VoicemailStore(directoryPath: dataStoreDirectoryPath))
     }
 
     // MARK: - Errors
-
-    private enum DataStoreAccessError: LocalizedError {
-        case noBookmarkFound
-        case securityScopeAccessFailed
-        case userDeclinedAccess
-        case invalidFolderSelected
-        case fileNotReadable
-
-        var errorDescription: String? {
-            switch self {
-            case .noBookmarkFound:
-                return "No stored bookmark found for voicemail store access"
-            case .securityScopeAccessFailed:
-                return "Failed to access security-scoped resource"
-            case .userDeclinedAccess:
-                return "User declined to grant access to the voicemail store"
-            case .invalidFolderSelected:
-                return
-                    "Voicemail store access denied or the selection is not the Data Store folder"
-            case .fileNotReadable:
-                return "The selected folder has no readable \(VoicemailStore.databaseFileName)"
-            }
-        }
-    }
 
     private enum ArgumentError: LocalizedError {
         case invalid(String)
@@ -459,73 +331,6 @@ final class VoicemailService: NSObject, Service, NSOpenSavePanelDelegate {
                     "The audio file of the voicemail with identifier \(id) is missing from the store"
             }
         }
-    }
-
-    // MARK: - UI
-
-    @MainActor
-    private func showDataStoreAccessAlert() async throws -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Voicemail Store Access Required"
-        alert.informativeText = """
-            To read your voicemails, iMCP needs access to their Data Store folder: \
-            the database, its write-ahead log, and the audio files next to it.
-
-            Next, select the `Data Store` folder and click "Grant Access".
-            """
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    /// Returns the selected folder, or nil when the user dismisses the panel.
-    @MainActor
-    private func showFolderPicker() async throws -> URL? {
-        let openPanel = NSOpenPanel()
-        openPanel.delegate = self
-        openPanel.message =
-            "Please select your voicemail folder (~/Library/Group Containers/group.com.apple.FaceTime/com.apple.facetimemessagestored/Data Store)"
-        openPanel.prompt = "Grant Access"
-        openPanel.directoryURL = URL(fileURLWithPath: dataStoreDirectoryPath)
-            .deletingLastPathComponent()
-        openPanel.allowsMultipleSelection = false
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = false
-        openPanel.showsHiddenFiles = true
-
-        guard openPanel.runModal() == .OK, let url = openPanel.url else {
-            return nil
-        }
-        guard isDataStoreDirectory(url) else {
-            throw DataStoreAccessError.invalidFolderSelected
-        }
-
-        return url
-    }
-
-    private func storeBookmark(for url: URL) throws {
-        let bookmarkData = try url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        UserDefaults.standard.set(bookmarkData, forKey: dataStoreBookmarkKey)
-        log.debug("Successfully created and stored bookmark")
-    }
-
-    private func isDataStoreDirectory(_ url: URL) -> Bool {
-        return url.lastPathComponent == "Data Store"
-    }
-
-    // NSOpenSavePanelDelegate method to constrain the selection to the Data Store folder
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        let shouldEnable = isDataStoreDirectory(url)
-        log.debug(
-            "File selection panel: \(shouldEnable ? "enabling" : "disabling") URL: \(url.path)"
-        )
-        return shouldEnable
     }
 }
 

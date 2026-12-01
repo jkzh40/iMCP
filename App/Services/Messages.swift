@@ -1,14 +1,12 @@
-import AppKit
+import Foundation
 import OSLog
-import os
 import SQLite3
 import iMessage
 
 private let log = Logger.service("messages")
 private let messagesDirectoryPath = FileManager.userHomeDirectoryURL.appendingPathComponent("Library/Messages").path
 private let messagesDatabasePath = messagesDirectoryPath + "/chat.db"
-private let messagesDatabaseBookmarkKey: String = "me.mattt.iMCP.messagesDatabaseBookmark"
-private let messagesAttachmentsBookmarkKey: String = "me.mattt.iMCP.messagesAttachmentsBookmark"
+private let missingGrant = FullDiskAccess.MissingGrant(data: "the Messages database")
 private let defaultLimit = 30
 private let defaultAttachmentMaxBytes = 25 * 1024 * 1024
 
@@ -16,124 +14,18 @@ private let defaultAttachmentMaxBytes = 25 * 1024 * 1024
 /// file's size; the ceiling keeps a single call from taking the process down.
 private let maxAttachmentMaxBytes = 100 * 1024 * 1024
 
-final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
+final class MessageService: Service {
     static let shared = MessageService()
 
-    /// Whether the once-per-launch warning about a grant on `chat.db` alone has been logged.
-    /// Tool calls run concurrently, so the check-and-set is guarded.
-    private let fileGrantWarningLogged = OSAllocatedUnfairLock(initialState: false)
-
-    /// Set while the Attachments folder picker is on screen, so the shared
-    /// panel delegate enables that folder for that panel alone.
-    private var activePanelAcceptsAttachments = false
-
     func activate() async throws {
-        try await activate(offeringUpgrade: true)
-    }
-
-    /// Makes sure the database is reachable, asking for the Messages folder when nothing is
-    /// granted yet. `offeringUpgrade` decides what happens with a grant on `chat.db` alone, as
-    /// earlier versions requested: that grant cannot reach the write-ahead log next to it,
-    /// where Messages keeps everything since its last checkpoint, so the newest messages stay
-    /// invisible for hours. The menu-bar toggle passes `true` and offers the folder; tool calls
-    /// pass `false` and keep working with the old grant instead of parking the whole server
-    /// behind a modal alert that nobody may be there to answer.
-    private func activate(offeringUpgrade: Bool) async throws {
-        log.debug("Starting message service activation")
-
-        if canAccessDatabaseAtDefaultPath {
-            log.debug("Successfully activated using default database path")
-            return
+        guard canAccessDatabase else {
+            await FullDiskAccess.showMissingGrantAlert(for: missingGrant)
+            throw missingGrant
         }
-
-        let grant = try? resolveBookmarkedGrant()
-        var upgrading = false
-        if canAccessDatabaseUsingBookmark {
-            switch grant {
-            case .directory:
-                log.debug("Successfully activated using stored bookmark")
-                // Existing installs already hold the Messages folder grant;
-                // offer the Attachments grant they are missing. Dismissing
-                // keeps the service on; only attachment reads stay limited.
-                if offeringUpgrade,
-                    UserDefaults.standard.data(forKey: messagesAttachmentsBookmarkKey) == nil
-                {
-                    await offerAttachmentsGrant()
-                }
-                return
-            case .file:
-                upgrading = true
-            case nil:
-                break
-            }
-        }
-
-        if upgrading, !offeringUpgrade {
-            let isFirstWarning = fileGrantWarningLogged.withLock { logged in
-                defer { logged = true }
-                return !logged
-            }
-            if isFirstWarning {
-                log.warning(
-                    "The Messages grant covers chat.db alone, so messages since its last checkpoint are not visible. Switch Messages off and on in the iMCP menu to grant the Messages folder."
-                )
-            }
-            return
-        }
-
-        log.debug("Opening folder picker for manual database selection")
-        guard try await showDatabaseAccessAlert(upgrading: upgrading) else {
-            // Keeping the old grant is a valid answer; the service stays on.
-            if upgrading { return }
-            throw DatabaseAccessError.userDeclinedAccess
-        }
-
-        guard let selectedURL = try await showFolderPicker() else {
-            // Dismissing the picker is the same answer as Cancel on the alert.
-            if upgrading { return }
-            throw DatabaseAccessError.userDeclinedAccess
-        }
-
-        guard FileManager.default.isReadableFile(atPath: databaseURL(in: selectedURL).path) else {
-            throw DatabaseAccessError.fileNotReadable
-        }
-
-        storeBookmark(for: selectedURL)
-
-        // The Attachments subfolder needs a grant of its own (see
-        // withAttachmentsGrantScope). Offer it in the same user-initiated
-        // flow only — a tool call that just walked the Messages picker must
-        // not stack a second modal panel on top. Declining leaves only
-        // messages_attachment_read unable to read files.
-        if offeringUpgrade,
-            UserDefaults.standard.data(forKey: messagesAttachmentsBookmarkKey) == nil
-        {
-            await offerAttachmentsGrant()
-        }
-
-        log.debug("Successfully activated message service")
     }
 
     var isActivated: Bool {
-        get async {
-            // A grant on chat.db alone still serves tool calls, but the service is only fully set
-            // up once the Messages folder is granted; until then the toggle offers the upgrade.
-            var isActivated = canAccessDatabaseAtDefaultPath
-            if case .directory = try? resolveBookmarkedGrant() {
-                isActivated = isActivated || canAccessDatabaseUsingBookmark
-            }
-            // The Attachments grant is optional, but while it is missing
-            // the toggle must keep calling activate(), whose directory
-            // branch offers it — otherwise the remediation the read errors
-            // and the README point at ("switch off and on") never runs.
-            if !canAccessDatabaseAtDefaultPath, isActivated,
-                UserDefaults.standard.data(forKey: messagesAttachmentsBookmarkKey) == nil
-            {
-                isActivated = false
-            }
-            log.debug("Message service activation status: \(isActivated)")
-            return isActivated
-        }
+        get async { canAccessDatabase }
     }
 
     var tools: [Tool] {
@@ -187,7 +79,7 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
             )
         ) { arguments in
             log.debug("Starting message fetch with arguments: \(arguments)")
-            try await self.activate(offeringUpgrade: false)
+            try self.checkDatabaseAccess()
 
             let participants =
                 arguments["participants"]?.arrayValue?.compactMap({
@@ -234,9 +126,7 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
             let limit = arguments["limit"]?.intValue
             let includeAttachments = arguments["attachments"]?.boolValue ?? false
 
-            // The grant must stay open until the last read: SQLite opens the write-ahead log lazily.
             let access = try self.openDatabase()
-            defer { access.stop() }
             let db = access.database
             var messages: [[String: Value]] = []
 
@@ -377,7 +267,7 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
                 openWorldHint: false
             )
         ) { arguments in
-            try await self.activate(offeringUpgrade: false)
+            try self.checkDatabaseAccess()
             guard let id = arguments["id"]?.stringValue, !id.isEmpty else {
                 throw AttachmentError.missingID
             }
@@ -455,12 +345,10 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
         return result
     }
 
-    /// Reads one attachment file and returns it base64-encoded. The file sits under
-    /// `~/Library/Messages/Attachments`, which the sandbox hides from the Messages folder
-    /// grant, so the read goes through the Attachments grant's own scope.
+    /// Reads one attachment file under `~/Library/Messages/Attachments`
+    /// and returns it base64-encoded.
     private func readAttachment(id: String, maxBytes: Int) throws -> [String: Value] {
         let access = try openDatabase()
-        defer { access.stop() }
         let raw = try RawDatabase(access)
         defer { raw.close() }
         var found: (filename: String?, name: String?, mime: String?)?
@@ -475,15 +363,11 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
         if path.hasPrefix("~/") {
             path = FileManager.userHomeDirectoryURL.appendingPathComponent(String(path.dropFirst(2))).path
         }
-        // Only what sits in the Messages folder is served: that is what the grant covers, and
-        // an arbitrary path in chat.db must not turn this tool into a file reader. Symlinks
-        // are resolved and checked inside the Attachments scope: before it starts, the
-        // sandbox hides that subtree, so resolution cannot see through a planted link and
-        // one could pass by its /Messages/Attachments/... spelling alone, with FileHandle
-        // following it anywhere readable once the scopes are active.
-        let data: Data
-        let resolvedName: String
-        (data, resolvedName) = try withAttachmentsGrantScope {
+        // Only what sits in the Messages folder is served:
+        // an arbitrary path in chat.db must not turn this tool into a file reader.
+        // Symlinks are resolved before the check, so a planted link can't pass
+        // by its /Messages/Attachments/... spelling alone.
+        let (data, resolvedName): (Data, String) = try {
             let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
             guard url.path.hasPrefix(messagesDirectoryPath + "/") else {
                 throw AttachmentError.outsideMessagesFolder(id)
@@ -534,7 +418,7 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
                 throw AttachmentError.tooLarge(id, grownSize, maxBytes)
             }
             return (data, url.lastPathComponent)
-        }
+        }()
         var part: [String: Value] = [
             "@type": "MediaObject",
             "@id": .string(id),
@@ -559,86 +443,6 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
         return buffer.withUnsafeBufferPointer { $0.baseAddress.map { String(cString: $0) } }
     }
 
-    /// `~/Library/Messages/Attachments` is walled off from a grant on the Messages folder:
-    /// with that folder's security scope active, everything else is readable (chat.db and its
-    /// log, sibling folders like StickerCache) but the Attachments subtree is denied outright,
-    /// listing included. A grant on the Attachments folder itself lifts the wall, so
-    /// attachment files are read through their own scope.
-    private func withAttachmentsGrantScope<T>(_ operation: () throws -> T) throws -> T {
-        // Without the sandbox in the way (development builds on the default path),
-        // no grant is needed. The Attachments folder itself is the probe: it stays
-        // unreadable under the Messages folder grant even while that grant's scope
-        // is active (tool calls open one around chat.db), so only a process the
-        // sandbox does not confine passes here. A stored grant takes precedence
-        // over the probe — another call's scope could make the probe pass, and
-        // starting a scope of our own is always safe.
-        let storedBookmark = UserDefaults.standard.data(forKey: messagesAttachmentsBookmarkKey)
-        if storedBookmark == nil {
-            let attachmentsPath = messagesDirectoryPath + "/Attachments"
-            if FileManager.default.isReadableFile(atPath: attachmentsPath) {
-                return try operation()
-            }
-            // Under a grant on chat.db alone the Messages folder itself is
-            // unreachable: the Attachments folder is walled off, not
-            // deleted, and the remediation that fixes it is the folder
-            // upgrade the grantMissing error points at.
-            guard FileManager.default.isReadableFile(atPath: messagesDirectoryPath) else {
-                throw AttachmentError.grantMissing
-            }
-            // The Messages folder is readable, so the sandbox is either out
-            // of the way or held to the folder grant whose wall leaves the
-            // Attachments directory entry stat-able while denying the
-            // subtree: a folder that does not exist is deleted — let the
-            // per-file checks speak — while one that exists is walled.
-            if !FileManager.default.fileExists(atPath: attachmentsPath) {
-                return try operation()
-            }
-        }
-
-        guard let bookmarkData = storedBookmark else {
-            throw AttachmentError.grantMissing
-        }
-        // A grant that cannot be used is dropped rather than kept: the
-        // re-grant path the errors point at (switch Messages off and on)
-        // only offers the picker when no bookmark is stored.
-        let url: URL
-        do {
-            var isStale = false
-            url = try URL(
-                resolvingBookmarkData: bookmarkData,
-                options: .withSecurityScope,
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
-            // A stale bookmark can still resolve and start its scope while
-            // pointing nowhere useful; re-store it from the resolved URL
-            // while it works.
-            if isStale {
-                storeAttachmentsBookmark(for: url)
-            }
-        } catch {
-            UserDefaults.standard.removeObject(forKey: messagesAttachmentsBookmarkKey)
-            throw AttachmentError.grantScopeFailed
-        }
-        guard url.startAccessingSecurityScopedResource() else {
-            UserDefaults.standard.removeObject(forKey: messagesAttachmentsBookmarkKey)
-            throw AttachmentError.grantScopeFailed
-        }
-        // Starting the scope does not prove the bookmark still covers the
-        // Attachments folder: a stale bookmark can resolve and start a
-        // scope while pointing elsewhere, and the read would then fail
-        // against the fixed current path while the unusable grant stays
-        // stored, hiding the re-grant the errors point at. Drop the grant
-        // unless the folder is readable through it.
-        if !FileManager.default.isReadableFile(atPath: messagesDirectoryPath + "/Attachments") {
-            url.stopAccessingSecurityScopedResource()
-            UserDefaults.standard.removeObject(forKey: messagesAttachmentsBookmarkKey)
-            throw AttachmentError.grantScopeFailed
-        }
-        defer { url.stopAccessingSecurityScopedResource() }
-        return try operation()
-    }
-
     private enum AttachmentError: LocalizedError {
         case missingID
         case notFound(String)
@@ -648,9 +452,6 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
         case tooLarge(String, Int, Int)
         case invalidMaxBytes(Int, Int)
         case maxBytesNotAnInteger
-        case grantMissing
-        case grantScopeFailed
-        case wrongFolderSelected
 
         var errorDescription: String? {
             switch self {
@@ -665,22 +466,13 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
                 return "maxBytes \(maxBytes) is out of range; pass between 1 and \(ceiling)"
             case .maxBytesNotAnInteger:
                 return "maxBytes must be an integer"
-            case .grantMissing:
-                return
-                    "the Attachments folder (~/Library/Messages/Attachments) has not been granted; switch Messages off and on in the iMCP menu and select it when asked"
-            case .grantScopeFailed:
-                return
-                    "could not start reading through the Attachments grant; switch Messages off and on in the iMCP menu to grant the Attachments folder again"
-            case .wrongFolderSelected:
-                return
-                    "the selected folder is not the Attachments folder (~/Library/Messages/Attachments)"
             }
         }
     }
 
-    /// A second, read-only SQLite connection on the same grant, for the tables the iMessage
+    /// A second, read-only SQLite connection, for the tables the iMessage
     /// package does not model (attachments). It uses `immutable=1` whenever the package does:
-    /// a `.file` grant, or a default path whose write-ahead log is unreadable.
+    /// when the database's write-ahead log is unreadable.
     private final class RawDatabase {
         private var handle: OpaquePointer?
         private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -753,8 +545,15 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
         return conversation
     }
 
-    private var canAccessDatabaseAtDefaultPath: Bool {
-        return FileManager.default.isReadableFile(atPath: messagesDatabasePath)
+    private var canAccessDatabase: Bool {
+        FileManager.default.isReadableFile(atPath: messagesDatabasePath)
+    }
+
+    /// Throws unless the Messages database is readable.
+    ///
+    /// A tool call can arrive when nobody is at the Mac, so it never shows an alert.
+    private func checkDatabaseAccess() throws {
+        guard canAccessDatabase else { throw missingGrant }
     }
 
     private enum ArgumentError: LocalizedError {
@@ -769,299 +568,38 @@ final class MessageService: NSObject, Service, NSOpenSavePanelDelegate {
     }
 
     private enum DatabaseAccessError: LocalizedError {
-        case noBookmarkFound
-        case securityScopeAccessFailed
         case invalidParticipants
-        case userDeclinedAccess
-        case invalidFileSelected
-        case fileNotReadable
         case attachmentsQueryFailed(String)
 
         var errorDescription: String? {
             switch self {
-            case .noBookmarkFound:
-                return "No stored bookmark found for database access"
-            case .securityScopeAccessFailed:
-                return "Failed to access security-scoped resource"
             case .invalidParticipants:
                 return "Invalid participants provided"
-            case .userDeclinedAccess:
-                return "User declined to grant access to the messages database"
-            case .invalidFileSelected:
-                return "Messages database access denied or the selection is not the Messages folder"
-            case .fileNotReadable:
-                return "The selected folder has no readable chat.db"
             case .attachmentsQueryFailed(let message):
                 return "Reading attachments from the Messages database failed: \(message)"
             }
         }
     }
 
-    private func withSecurityScopedAccess<T>(_ url: URL, _ operation: (URL) throws -> T) throws -> T {
-        guard url.startAccessingSecurityScopedResource() else {
-            log.error("Failed to start accessing security-scoped resource")
-            throw DatabaseAccessError.securityScopeAccessFailed
-        }
-        defer { url.stopAccessingSecurityScopedResource() }
-        return try operation(url)
-    }
-
-    private func resolveBookmarkURL() throws -> URL {
-        guard let bookmarkData = UserDefaults.standard.data(forKey: messagesDatabaseBookmarkKey)
-        else {
-            throw DatabaseAccessError.noBookmarkFound
-        }
-
-        var isStale = false
-        return try URL(
-            resolvingBookmarkData: bookmarkData,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        )
-    }
-
-    /// What the stored bookmark grants access to.
-    private enum BookmarkedGrant {
-        /// The Messages folder: `chat.db` together with its write-ahead log.
-        case directory(URL)
-        /// `chat.db` alone, as stored by earlier versions: the log next to it is unreadable,
-        /// so SQLite has to ignore it and messages since the last checkpoint are missing.
-        case file(URL)
-
-        var url: URL {
-            switch self {
-            case .directory(let url), .file(let url):
-                return url
-            }
-        }
-
-        var databaseURL: URL {
-            switch self {
-            case .directory(let url):
-                return url.appendingPathComponent("chat.db")
-            case .file(let url):
-                return url
-            }
-        }
-    }
-
-    private func databaseURL(in directory: URL) -> URL {
-        return directory.appendingPathComponent("chat.db")
-    }
-
-    private func resolveBookmarkedGrant() throws -> BookmarkedGrant {
-        let url = try resolveBookmarkURL()
-        let isDirectory = try withSecurityScopedAccess(url) { url in
-            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? url.hasDirectoryPath
-        }
-        return isDirectory ? .directory(url) : .file(url)
-    }
-
-    /// An open connection and the security scope it reads through.
+    /// An open connection and the path it reads.
     private struct DatabaseAccess {
         let database: iMessage.Database
         /// Where `database` was opened.
         let path: String
-        fileprivate let scopedURL: URL?
 
         /// Whether `database` was opened without its write-ahead log.
         /// Other connections on the same file must open it the same way,
-        /// or the sandbox and privacy checks that made Madrid fall back refuse them.
+        /// or the privacy checks that made Madrid fall back refuse them.
         var immutable: Bool {
             database.accessMode == .immutable
-        }
-
-        /// Ends the security scope. Call it after the last read on `database`.
-        func stop() {
-            scopedURL?.stopAccessingSecurityScopedResource()
         }
     }
 
     private func openDatabase() throws -> DatabaseAccess {
-        if canAccessDatabaseAtDefaultPath {
-            return DatabaseAccess(
-                database: try iMessage.Database(path: messagesDatabasePath),
-                path: messagesDatabasePath,
-                scopedURL: nil
-            )
-        }
-
-        let grant = try resolveBookmarkedGrant()
-        guard grant.url.startAccessingSecurityScopedResource() else {
-            log.error("Failed to start accessing security-scoped resource")
-            throw DatabaseAccessError.securityScopeAccessFailed
-        }
-
-        do {
-            let database: iMessage.Database
-            switch grant {
-            case .directory:
-                database = try iMessage.Database(path: grant.databaseURL.path, mode: .live)
-            case .file:
-                // Warned about once, in activate(offeringUpgrade:).
-                database = try iMessage.Database(path: grant.databaseURL.path, mode: .immutable)
-            }
-            return DatabaseAccess(
-                database: database,
-                path: grant.databaseURL.path,
-                scopedURL: grant.url
-            )
-        } catch {
-            grant.url.stopAccessingSecurityScopedResource()
-            throw error
-        }
-    }
-
-    private var canAccessDatabaseUsingBookmark: Bool {
-        do {
-            let grant = try resolveBookmarkedGrant()
-            return try withSecurityScopedAccess(grant.url) { _ in
-                FileManager.default.isReadableFile(atPath: grant.databaseURL.path)
-            }
-        } catch {
-            log.error("Error accessing database with bookmark: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    @MainActor
-    private func showDatabaseAccessAlert(upgrading: Bool) async throws -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Messages Database Access Required"
-        if upgrading {
-            alert.informativeText = """
-                iMCP can currently read `chat.db` alone. Messages writes new messages to a log \
-                next to it first, so the latest ones stay invisible for hours.
-
-                Next, select the `Messages` folder and click "Grant Access".
-                """
-        } else {
-            alert.informativeText = """
-                To read your Messages history, iMCP needs access to your Messages folder: the \
-                database and the log Messages writes new messages to.
-
-                Next, select the `Messages` folder and click "Grant Access".
-                """
-        }
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    /// Returns the selected folder, or nil when the user dismisses the panel.
-    @MainActor
-    private func showFolderPicker() async throws -> URL? {
-        let openPanel = NSOpenPanel()
-        openPanel.delegate = self
-        openPanel.message = "Please select your Messages folder (~/Library/Messages)"
-        openPanel.prompt = "Grant Access"
-        openPanel.directoryURL = URL(fileURLWithPath: messagesDirectoryPath)
-            .deletingLastPathComponent()
-        openPanel.allowsMultipleSelection = false
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = false
-        openPanel.showsHiddenFiles = true
-
-        guard openPanel.runModal() == .OK, let url = openPanel.url else {
-            return nil
-        }
-        guard isMessagesDirectory(url) else {
-            throw DatabaseAccessError.invalidFileSelected
-        }
-
-        return url
-    }
-
-    /// Returns the selected Attachments folder, or nil when the user dismisses
-    /// the panel. Selecting any other folder is an error, not a silent no-op.
-    @MainActor
-    private func showAttachmentsFolderPicker() async throws -> URL? {
-        let openPanel = NSOpenPanel()
-        openPanel.delegate = self
-        openPanel.message =
-            "Attachments are stored in a folder the Messages grant cannot reach. Please select the Attachments folder (~/Library/Messages/Attachments) to let iMCP read them"
-        openPanel.prompt = "Grant Access"
-        openPanel.directoryURL = URL(fileURLWithPath: messagesDirectoryPath)
-        openPanel.allowsMultipleSelection = false
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = false
-        openPanel.showsHiddenFiles = true
-        activePanelAcceptsAttachments = true
-        defer { activePanelAcceptsAttachments = false }
-
-        guard openPanel.runModal() == .OK, let url = openPanel.url else {
-            return nil
-        }
-        guard url.standardizedFileURL.path == messagesDirectoryPath + "/Attachments" else {
-            throw AttachmentError.wrongFolderSelected
-        }
-
-        return url
-    }
-
-    /// Asks for the Attachments folder and stores the grant when it is
-    /// granted. Dismissing or selecting the wrong folder keeps the service
-    /// running — only attachment reads stay limited — but a wrong selection
-    /// is logged rather than passed off as granted.
-    private func offerAttachmentsGrant() async {
-        do {
-            if let attachmentsURL = try await showAttachmentsFolderPicker() {
-                storeAttachmentsBookmark(for: attachmentsURL)
-            } else {
-                log.info("Attachments folder not granted; attachment reads stay unavailable")
-            }
-        } catch {
-            log.error(
-                "Attachments folder not granted: \(error.localizedDescription, privacy: .public)"
-            )
-        }
-    }
-
-    private func storeAttachmentsBookmark(for url: URL) {
-        do {
-            let bookmarkData = try url.bookmarkData(
-                options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-            UserDefaults.standard.set(bookmarkData, forKey: messagesAttachmentsBookmarkKey)
-            log.debug("Successfully created and stored Attachments bookmark")
-        } catch {
-            log.error("Failed to create Attachments bookmark: \(error.localizedDescription)")
-        }
-    }
-
-    private func storeBookmark(for url: URL) {
-        do {
-            let bookmarkData = try url.bookmarkData(
-                options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-            UserDefaults.standard.set(bookmarkData, forKey: messagesDatabaseBookmarkKey)
-            log.debug("Successfully created and stored bookmark")
-        } catch {
-            log.error("Failed to create bookmark: \(error.localizedDescription)")
-        }
-    }
-
-    private func isMessagesDirectory(_ url: URL) -> Bool {
-        return url.lastPathComponent == "Messages"
-    }
-
-    // NSOpenSavePanelDelegate method constraining the selection to the folder
-    // the active panel asks for: the Messages folder, or its Attachments
-    // subfolder when that is the one being granted.
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        let shouldEnable =
-            (!activePanelAcceptsAttachments && isMessagesDirectory(url))
-            || (activePanelAcceptsAttachments && url.lastPathComponent == "Attachments")
-        log.debug(
-            "File selection panel: \(shouldEnable ? "enabling" : "disabling") URL: \(url.path)"
+        try checkDatabaseAccess()
+        return DatabaseAccess(
+            database: try iMessage.Database(path: messagesDatabasePath),
+            path: messagesDatabasePath
         )
-        return shouldEnable
     }
 }

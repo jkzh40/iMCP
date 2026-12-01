@@ -559,29 +559,18 @@ actor HomeService: Service, HomeBackend {
         }
     }
 
-    private static let bookmarkKey = "homeHelperBookmark"
+    private static let chosenPathKey = "homeHelperPath"
 
-    /// The helper chosen in the open panel, if its bookmark still resolves.
-    @MainActor
-    private func chosenHelperURL() -> URL? {
-        guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { return nil }
-        var isStale = false
-        return try? URL(
-            resolvingBookmarkData: data,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        )
+    /// The helper chosen in the open panel.
+    nonisolated private func chosenHelperURL() -> URL? {
+        UserDefaults.standard.string(forKey: Self.chosenPathKey).map { URL(fileURLWithPath: $0) }
     }
 
     /// The helper that iMCP would launch now, or nil if none is installed.
     @MainActor
     func helperLocation() -> URL? {
-        let chosen = chosenHelperURL()
-        let accessing = chosen?.startAccessingSecurityScopedResource() ?? false
-        defer { if accessing { chosen?.stopAccessingSecurityScopedResource() } }
-        return HomeHelperLocator.resolve(
-            chosen: chosen,
+        HomeHelperLocator.resolve(
+            chosen: chosenHelperURL(),
             installed: HomeHelperLocator.installLocations,
             registered: NSWorkspace.shared.urlForApplication(
                 withBundleIdentifier: HomeHelperLocator.defaultBundleIdentifier
@@ -609,12 +598,7 @@ actor HomeService: Service, HomeBackend {
                 "\(url.lastPathComponent) isn't iMCP Helper. Build the helper with Scripts/install-helper.sh, then choose it."
             )
         }
-        let bookmark = try url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        UserDefaults.standard.set(bookmark, forKey: Self.bookmarkKey)
+        UserDefaults.standard.set(url.path, forKey: Self.chosenPathKey)
         return url
     }
 
@@ -702,8 +686,6 @@ actor HomeService: Service, HomeBackend {
     @MainActor
     private func launchHelper(overrideURL: URL?, activates: Bool) async throws -> pid_t {
         let url = overrideURL ?? helperLocation()
-        let accessing = url?.startAccessingSecurityScopedResource() ?? false
-        defer { if accessing { url?.stopAccessingSecurityScopedResource() } }
         if let running = NSWorkspace.shared.runningApplications.first(where: { application in
             !application.isTerminated
                 && HomeHelperLocator.isRunningHelper(
@@ -740,7 +722,6 @@ actor HomeService: Service, HomeBackend {
         configuration.activates = activates
         // Xcode's native macOS debugger libraries cannot load in a Catalyst app.
         // Empty values override the launch environment; omitting the keys does not.
-        // A sandboxed iMCP can't set the environment, but unsigned Debug builds aren't sandboxed.
         configuration.environment = [
             "DYLD_INSERT_LIBRARIES": "",
             "DYLD_LIBRARY_PATH": "",

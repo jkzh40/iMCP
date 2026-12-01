@@ -14,8 +14,7 @@ enum HomeHelperLocator {
 
     /// Where iMCP looks for the helper without asking.
     /// `Scripts/install-helper.sh` installs it in `/Applications` by default.
-    /// The sandbox can't read other folders, such as `~/Applications`,
-    /// until the user chooses the helper in an open panel.
+    /// A helper elsewhere, such as in `~/Applications`, is found once the user chooses it.
     static let installLocations = [URL(fileURLWithPath: "/Applications/iMCP Helper.app")]
 
     /// Whether the app at `url` declares itself as iMCP Helper.
@@ -25,8 +24,7 @@ enum HomeHelperLocator {
 
     /// The protocol version that the helper at `url` declares,
     /// or nil for a helper from before pairing.
-    /// Throws if its Info.plist can't be read,
-    /// which the sandbox can cause outside `/Applications`.
+    /// Throws if its Info.plist can't be read.
     static func protocolVersion(at url: URL) throws -> Int? {
         guard let info = info(at: url) else {
             throw HomeError(
@@ -44,7 +42,7 @@ enum HomeHelperLocator {
 
     /// Whether a running app is the helper that iMCP should use.
     /// When a helper is resolved, only an app at its path matches,
-    /// without reading its Info.plist, which the sandbox may deny outside `/Applications`;
+    /// without reading its Info.plist;
     /// another build that is running elsewhere doesn't stand in for it.
     /// With no resolved helper, an app named iMCP Helper matches if it has the marker,
     /// so other running apps' Info.plist files aren't read.

@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OSLog
 import TopoText
 
@@ -6,32 +6,24 @@ private let log = Logger.service("notes")
 private let notesContainerURL = TopoText.Store.defaultRoot
 private let notesDatabaseName = "NoteStore.sqlite"
 private let notesDatabasePath = notesContainerURL.appendingPathComponent(notesDatabaseName).path
-private let notesContainerBookmarkKey: String = "me.mattt.iMCP.notesContainerBookmark"
+private let missingGrant = FullDiskAccess.MissingGrant(data: "the Notes database")
 
 /// Reads notes from the database that the Notes app keeps on this Mac.
 ///
 /// Apple provides no public API for Notes,
 /// so this service reads the app's database with TopoText, which never writes to it.
-final class NotesService: NSObject, Service, NSOpenSavePanelDelegate {
+final class NotesService: Service {
     static let shared = NotesService()
 
     func activate() async throws {
-        log.debug("Starting notes service activation")
-        try await requestDatabaseAccess()
-        log.debug("Successfully activated notes service")
+        guard canAccessDatabase else {
+            await FullDiskAccess.showMissingGrantAlert(for: missingGrant)
+            throw missingGrant
+        }
     }
 
     var isActivated: Bool {
-        get async {
-            var isActivated = canAccessDatabaseAtDefaultPath
-            // Only probe the bookmark when one exists, so polling a Mac that has
-            // not granted access yet does not log an error every time.
-            if UserDefaults.standard.data(forKey: notesContainerBookmarkKey) != nil {
-                isActivated = isActivated || canAccessDatabaseUsingBookmark
-            }
-            log.debug("Notes service activation status: \(isActivated)")
-            return isActivated
-        }
+        get async { canAccessDatabase }
     }
 
     /// The tools that read notes. `tools` adds the ones that change the Notes app (see `NotesWrite.swift`).
@@ -484,58 +476,13 @@ final class NotesService: NSObject, Service, NSOpenSavePanelDelegate {
 
     // MARK: - Database Access
 
-    /// Ensures the Notes database is readable, asking the user to grant access if needed.
+    /// Throws unless the Notes database is readable.
     ///
     /// The grant has to cover the `group.com.apple.notes` folder, not just the database file.
     /// The store is a WAL-mode SQLite database, so SQLite also opens the `-wal` and `-shm`
     /// files next to it, and Notes writes recent edits to the log first.
-    ///
-    /// Only the menu-bar toggle calls this, through `activate()`;
-    /// tool calls use `checkDatabaseAccess()` instead.
-    private func requestDatabaseAccess() async throws {
-        if canAccessDatabaseAtDefaultPath {
-            log.debug("Using Notes database at default path")
-            return
-        }
-
-        if canAccessDatabaseUsingBookmark {
-            log.debug("Using Notes database from stored bookmark")
-            return
-        }
-
-        log.debug("Opening folder picker for manual Notes folder selection")
-        guard try await showDatabaseAccessAlert() else {
-            throw DatabaseAccessError.userDeclinedAccess
-        }
-
-        guard let selectedURL = try await showFolderPicker() else {
-            // Dismissing the picker is the same answer as Cancel on the alert.
-            throw DatabaseAccessError.userDeclinedAccess
-        }
-
-        // The picker grants access to the folder for as long as the app runs.
-        try await TopoText.Store(root: selectedURL).checkAccess()
-
-        try storeBookmark(for: selectedURL)
-        log.debug("Granted access to Notes database")
-    }
-
-    /// Throws unless the Notes database is readable, without asking for access.
-    ///
-    /// A tool call can arrive when nobody is at the Mac,
-    /// so it must not park the server behind an alert or a folder picker,
-    /// and concurrent calls must not stack them.
-    /// The error tells the client how to grant access from the iMCP menu instead.
     private func checkDatabaseAccess() throws {
-        if canAccessDatabaseAtDefaultPath {
-            return
-        }
-        guard UserDefaults.standard.data(forKey: notesContainerBookmarkKey) != nil else {
-            throw DatabaseAccessError.accessNotGranted
-        }
-        guard canAccessDatabaseUsingBookmark else {
-            throw DatabaseAccessError.grantUnusable
-        }
+        guard canAccessDatabase else { throw missingGrant }
     }
 
     // MARK: - Finding What a Script Created
@@ -774,95 +721,16 @@ final class NotesService: NSObject, Service, NSOpenSavePanelDelegate {
         return result
     }
 
-    private var canAccessDatabaseAtDefaultPath: Bool {
-        return FileManager.default.isReadableFile(atPath: notesDatabasePath)
+    private var canAccessDatabase: Bool {
+        FileManager.default.isReadableFile(atPath: notesDatabasePath)
     }
 
-    private var canAccessDatabaseUsingBookmark: Bool {
-        do {
-            let url = try resolveBookmarkedContainer()
-            return try withSecurityScopedAccess(url) { _ in
-                FileManager.default.isReadableFile(atPath: databaseURL(in: url).path)
-            }
-        } catch {
-            log.error("Error accessing Notes database with bookmark: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    private func databaseURL(in directory: URL) -> URL {
-        return directory.appendingPathComponent(notesDatabaseName)
-    }
-
-    private func resolveBookmarkedContainer() throws -> URL {
-        guard
-            let bookmarkData = UserDefaults.standard.data(forKey: notesContainerBookmarkKey)
-        else {
-            throw DatabaseAccessError.noBookmarkFound
-        }
-
-        var isStale = false
-        let url = try URL(
-            resolvingBookmarkData: bookmarkData,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        )
-        if isStale {
-            // A stale bookmark still resolves, but it must be recreated and stored again.
-            // If that fails, this resolution still works, so keep it and retry next time.
-            log.debug("Renewing the stale Notes folder bookmark")
-            do {
-                try withSecurityScopedAccess(url, storeBookmark)
-            } catch {
-                log.error("Failed to renew the Notes folder bookmark: \(error.localizedDescription)")
-            }
-        }
-        return url
-    }
-
-    private func withSecurityScopedAccess<T>(_ url: URL, _ operation: (URL) throws -> T) throws -> T {
-        guard url.startAccessingSecurityScopedResource() else {
-            log.error("Failed to start accessing security-scoped resource")
-            throw DatabaseAccessError.securityScopeAccessFailed
-        }
-        defer { url.stopAccessingSecurityScopedResource() }
-        return try operation(url)
-    }
-
-    /// Runs an operation on the store inside the grant for the bookmarked folder,
-    /// or for the database at the default path when nothing is bookmarked.
+    /// Runs an operation on the store.
     ///
-    /// The bookmark comes first whenever one exists: while another call holds the grant,
-    /// the default path is readable too, but it stops being readable when that call ends,
-    /// so each call holds a grant of its own.
-    /// A bookmark that no longer resolves grants nothing, so no call can hold its grant;
-    /// if the default path is readable then, as with Full Disk Access, it's used instead.
     /// Errors from TopoText are rethrown as `StoreError`, which describes them for the client.
     private func withStore<T>(_ operation: (TopoText.Store) async throws -> T) async throws -> T {
         do {
-            guard UserDefaults.standard.data(forKey: notesContainerBookmarkKey) != nil else {
-                return try await operation(TopoText.Store(root: notesContainerURL))
-            }
-
-            let directory: URL
-            do {
-                directory = try resolveBookmarkedContainer()
-            } catch let error where canAccessDatabaseAtDefaultPath {
-                log.error(
-                    "Using the Notes database at the default path because the stored bookmark doesn't resolve: \(error.localizedDescription)"
-                )
-                return try await operation(TopoText.Store(root: notesContainerURL))
-            }
-
-            // The grant must stay open until the store's call returns:
-            // SQLite opens the write-ahead log lazily on the first statement.
-            guard directory.startAccessingSecurityScopedResource() else {
-                log.error("Failed to start accessing security-scoped resource")
-                throw DatabaseAccessError.securityScopeAccessFailed
-            }
-            defer { directory.stopAccessingSecurityScopedResource() }
-            return try await operation(TopoText.Store(root: directory))
+            return try await operation(TopoText.Store(root: notesContainerURL))
         } catch let error as TopoText.NotesError {
             throw StoreError(underlying: error)
         } catch let error as TopoText.Note.FetchRequest.ValidationError {
@@ -874,37 +742,6 @@ final class NotesService: NSObject, Service, NSOpenSavePanelDelegate {
 
     // The server reports a tool's error by interpolating it,
     // so each error type describes itself with its readable message.
-    private enum DatabaseAccessError: LocalizedError, CustomStringConvertible {
-        case noBookmarkFound
-        case securityScopeAccessFailed
-        case userDeclinedAccess
-        case invalidFolderSelected
-        case accessNotGranted
-        case grantUnusable
-
-        var description: String { localizedDescription }
-
-        var errorDescription: String? {
-            switch self {
-            case .noBookmarkFound:
-                return "No stored bookmark found for Notes database access"
-            case .securityScopeAccessFailed:
-                return "Failed to access security-scoped resource"
-            case .userDeclinedAccess:
-                return "User declined to grant access to the Notes database"
-            case .accessNotGranted:
-                return
-                    "The Notes folder (~/Library/Group Containers/group.com.apple.notes) has not been granted; switch Notes off and on in the iMCP menu and select it when asked"
-            case .grantUnusable:
-                return
-                    "Could not read the Notes database through the stored grant; switch Notes off and on in the iMCP menu to grant the Notes folder again"
-            case .invalidFolderSelected:
-                return
-                    "Notes database access denied or the selection is not the group.com.apple.notes folder"
-            }
-        }
-    }
-
     private enum ArgumentError: LocalizedError, CustomStringConvertible {
         case invalid(String)
 
@@ -930,82 +767,16 @@ final class NotesService: NSObject, Service, NSOpenSavePanelDelegate {
             switch underlying {
             case TopoText.NotesError.storeNotFound:
                 return
-                    "The Notes folder has no Notes database; switch Notes off and on in the iMCP menu and select the group.com.apple.notes folder"
+                    "There is no Notes database in ~/Library/Group Containers/group.com.apple.notes. Open Notes on this Mac once, then try again."
             case TopoText.NotesError.storeNotReadable:
-                return
-                    "The Notes database or its write-ahead log files cannot be read; switch Notes off and on in the iMCP menu to grant the Notes folder again"
+                return FullDiskAccess.MissingGrant(data: "the Notes database or its write-ahead log files")
+                    .localizedDescription
             case is TopoText.Note.FetchRequest.ValidationError:
                 return "Invalid argument: \(underlying.localizedDescription)"
             default:
                 return underlying.localizedDescription
             }
         }
-    }
-
-    // MARK: - UI
-
-    @MainActor
-    private func showDatabaseAccessAlert() async throws -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Notes Database Access Required"
-        alert.informativeText = """
-            To read your notes, iMCP needs access to the folder where the Notes app keeps them: \
-            the database and the log that recent edits are written to first.
-
-            Next, select the `group.com.apple.notes` folder and click "Grant Access".
-            """
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    /// Returns the selected folder, or nil when the user dismisses the panel.
-    @MainActor
-    private func showFolderPicker() async throws -> URL? {
-        let openPanel = NSOpenPanel()
-        openPanel.delegate = self
-        openPanel.message =
-            "Please select your Notes folder (~/Library/Group Containers/group.com.apple.notes)"
-        openPanel.prompt = "Grant Access"
-        openPanel.directoryURL = notesContainerURL.deletingLastPathComponent()
-        openPanel.allowsMultipleSelection = false
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = false
-        openPanel.showsHiddenFiles = true
-
-        guard openPanel.runModal() == .OK, let url = openPanel.url else {
-            return nil
-        }
-        guard isNotesContainer(url) else {
-            throw DatabaseAccessError.invalidFolderSelected
-        }
-
-        return url
-    }
-
-    private func storeBookmark(for url: URL) throws {
-        let bookmarkData = try url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        UserDefaults.standard.set(bookmarkData, forKey: notesContainerBookmarkKey)
-        log.debug("Successfully created and stored bookmark")
-    }
-
-    private func isNotesContainer(_ url: URL) -> Bool {
-        return url.lastPathComponent == "group.com.apple.notes"
-    }
-
-    // NSOpenSavePanelDelegate method to constrain the selection to the Notes folder
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        let shouldEnable = isNotesContainer(url)
-        log.debug(
-            "File selection panel: \(shouldEnable ? "enabling" : "disabling") URL: \(url.path)"
-        )
-        return shouldEnable
     }
 }
 

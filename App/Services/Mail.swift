@@ -5,74 +5,42 @@ import OSLog
 
 private let log = Logger.service("mail")
 private let defaultMailDirectoryURL = FileManager.userHomeDirectoryURL.appendingPathComponent("Library/Mail")
-private let mailDirectoryBookmarkKey = "me.mattt.iMCP.mailDirectoryBookmark"
+private let missingGrant = FullDiskAccess.MissingGrant(data: "the Mail index")
 private let defaultLimit = 30
 private let maximumLimit = 100
 
-final class MailService: NSObject, Service, NSOpenSavePanelDelegate, Sendable {
+final class MailService: Service, Sendable {
     static let shared = MailService()
 
-    /// The Mail folder to read when no folder is bookmarked.
-    private let mailDirectoryURL: URL
-
-    /// The store for the most recently resolved Mail folder URL.
+    /// The store for the Mail folder.
     /// A store runs one operation at a time, so concurrent reads wait their turn.
-    private let currentStore = OSAllocatedUnfairLock<Envelope.Store?>(initialState: nil)
+    private let store: Envelope.Store
 
     /// Creates a service for a Mail folder.
-    /// - Parameter mailDirectoryURL: The Mail folder to read when no folder is bookmarked.
+    /// - Parameter mailDirectoryURL: The Mail folder to read.
     ///   The default is `~/Library/Mail`.
     init(mailDirectoryURL: URL? = nil) {
-        self.mailDirectoryURL = mailDirectoryURL ?? defaultMailDirectoryURL
+        self.store = Envelope.Store(root: mailDirectoryURL ?? defaultMailDirectoryURL)
     }
 
     var isActivated: Bool {
-        get async {
-            let isActivated = canAccessDatabase
-            log.debug("Mail service activation status: \(isActivated)")
-            return isActivated
-        }
+        get async { canAccessDatabase }
     }
 
-    /// Asks for the Mail folder when the index is not readable yet.
+    /// Explains a missing Full Disk Access grant when the index is not readable.
     ///
-    /// Activation reports failures in an alert and never throws.
-    /// `mail_compose` needs no folder access,
-    /// so a canceled or denied grant must leave the service on.
+    /// Activation never throws: `mail_compose` needs no access to the Mail folder,
+    /// so the service stays on without the grant.
     func activate() async throws {
-        guard !Task.isCancelled else { return }
-        if canAccessDatabase {
-            log.debug("Using the Mail index with the current grant")
-            return
-        }
-
-        log.debug("Opening folder picker for the Mail folder")
-        guard let selectedURL = await showFolderPicker() else { return }
-        guard !Task.isCancelled else { return }
-
-        do {
-            try await withSecurityScopedAccess(selectedURL) { url in
-                try await store(for: url).checkAccess()
-                try Task.checkCancellation()
-                try storeBookmark(for: url)
-            }
-            log.debug("Granted access to the Mail folder")
-        } catch is CancellationError {
-            return
-        } catch {
-            log.error("Mail folder access failed: \(error.localizedDescription)")
-            await showAlert(
-                title: "Mail reading is unavailable",
-                message: MailToolError(underlying: error).localizedDescription + " Composition is still available."
-            )
-        }
+        guard !canAccessDatabase else { return }
+        await FullDiskAccess.showMissingGrantAlert(for: missingGrant)
     }
 
     var tools: [Tool] {
         Tool(
             name: "mail_mailboxes_list",
             description:
-                "List mailboxes in the local Mail index. Use each @id as the mailbox search filter. Account email is included when available. Requires folder access.",
+                "List mailboxes in the local Mail index. Use each @id as the mailbox search filter. Account email is included when available. Requires Full Disk Access.",
             inputSchema: .object(
                 properties: [:],
                 additionalProperties: false
@@ -289,153 +257,25 @@ final class MailService: NSObject, Service, NSOpenSavePanelDelegate, Sendable {
         // Status checks must not join Mail's SQLite locking protocol.
         // Schema and journal checks belong to explicit read requests.
         do {
-            let root = try resolveBookmarkURL() ?? mailDirectoryURL
-            return try withSecurityScopedAccess(root) { root in
-                let location = try store(for: root).location()
-                return FileManager.default.isReadableFile(atPath: location.indexURL.path)
-            }
+            return FileManager.default.isReadableFile(atPath: try store.location().indexURL.path)
         } catch {
             return false
         }
     }
 
-    /// Returns the store for a Mail folder URL,
-    /// and replaces the current store when the URL changes.
-    ///
-    /// Envelope recommends a store created from the URL resolved from the bookmark.
-    private func store(for root: URL) -> Envelope.Store {
-        currentStore.withLock { current in
-            if let current, current.root == root {
-                return current
-            }
-            let store = Envelope.Store(root: root)
-            current = store
-            return store
-        }
-    }
-
-    /// Runs an operation on the store inside the grant for the bookmarked folder,
-    /// or at the default path when nothing is bookmarked.
     private func withStore<T>(_ operation: (Envelope.Store) async throws -> T) async throws -> T {
         do {
-            let root = try resolveBookmarkURL() ?? mailDirectoryURL
-
-            // Each store call finishes its database and file work before it returns,
-            // so the grant must stay open until the operation returns.
-            return try await withSecurityScopedAccess(root) { root in
-                try await operation(store(for: root))
-            }
+            return try await operation(store)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             throw MailToolError(underlying: error)
         }
     }
-
-    /// Returns the bookmarked Mail folder, or nil when no bookmark is stored.
-    private func resolveBookmarkURL() throws -> URL? {
-        guard let bookmarkData = UserDefaults.standard.data(forKey: mailDirectoryBookmarkKey) else {
-            return nil
-        }
-
-        do {
-            var isStale = false
-            let url = try URL(
-                resolvingBookmarkData: bookmarkData,
-                options: [.withSecurityScope, .withoutUI],
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
-            if isStale {
-                log.debug("Renewing the stale Mail folder bookmark")
-                try withSecurityScopedAccess(url, storeBookmark)
-            }
-            return url
-        } catch {
-            log.error("Failed to resolve the Mail folder bookmark: \(error.localizedDescription)")
-            throw MailError.accessExpired
-        }
-    }
-
-    /// Runs an operation inside the security scope of a URL.
-    /// URLs without a scope, such as the default path, run the operation as they are.
-    private func withSecurityScopedAccess<T>(_ url: URL, _ operation: (URL) throws -> T) rethrows -> T {
-        let isScoped = url.startAccessingSecurityScopedResource()
-        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-        return try operation(url)
-    }
-
-    private func withSecurityScopedAccess<T>(
-        _ url: URL,
-        _ operation: (URL) async throws -> T
-    ) async rethrows -> T {
-        let isScoped = url.startAccessingSecurityScopedResource()
-        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-        return try await operation(url)
-    }
-
-    private func storeBookmark(for url: URL) throws {
-        let bookmarkData = try url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        UserDefaults.standard.set(bookmarkData, forKey: mailDirectoryBookmarkKey)
-        log.debug("Successfully created and stored bookmark")
-    }
-
-    // MARK: - UI
-
-    /// Returns the selected Mail folder, or nil when the user dismisses the panel.
-    @MainActor
-    private func showFolderPicker() -> URL? {
-        let openPanel = NSOpenPanel()
-        openPanel.delegate = self
-        openPanel.message =
-            "Select ~/Library/Mail to read local mail. If access is canceled or denied, composition stays available."
-        openPanel.prompt = "Grant Access"
-        openPanel.directoryURL = mailDirectoryURL.deletingLastPathComponent()
-        openPanel.allowsMultipleSelection = false
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = false
-        openPanel.showsHiddenFiles = true
-
-        guard openPanel.runModal() == .OK, let url = openPanel.url else {
-            return nil
-        }
-        guard isMailDirectory(url) else {
-            showAlert(
-                title: "Select ~/Library/Mail to enable reading",
-                message: "Other folders and exported mail are unsupported. Composition remains available."
-            )
-            return nil
-        }
-
-        return url
-    }
-
-    @MainActor
-    private func showAlert(title: String, message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.runModal()
-    }
-
-    private func isMailDirectory(_ url: URL) -> Bool {
-        return url.resolvingSymlinksInPath().path == mailDirectoryURL.resolvingSymlinksInPath().path
-    }
-
-    // NSOpenSavePanelDelegate method to constrain the selection to the Mail folder
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        return isMailDirectory(url)
-    }
 }
 
 enum MailError: LocalizedError, CustomStringConvertible, Equatable {
     case invalidArgument(String)
-    case accessExpired
-    case folderNotReadable
     case composeFailed
 
     var description: String { localizedDescription }
@@ -444,11 +284,6 @@ enum MailError: LocalizedError, CustomStringConvertible, Equatable {
         switch self {
         case .invalidArgument(let message):
             return "Invalid argument: \(message)"
-        case .accessExpired:
-            return "Mail folder access has expired. Switch Mail off and on to select the folder again."
-        case .folderNotReadable:
-            return
-                "Mail folder access is unavailable. Switch Mail off and on to select ~/Library/Mail. Composition remains available."
         case .composeFailed:
             return "The default email app could not open the compose URL."
         }
@@ -471,10 +306,10 @@ struct MailToolError: LocalizedError, CustomStringConvertible {
             return "Invalid argument: start must be before end"
         case Envelope.MailError.indexNotFound:
             return
-                "Mail access is unavailable: no local Envelope Index was found. Switch Mail off and on to select ~/Library/Mail."
+                "Mail access is unavailable: no local Envelope Index was found in ~/Library/Mail. Open Mail on this Mac once, then try again."
         case Envelope.MailError.indexNotReadable:
-            return
-                "Mail access is unavailable. The index and its live WAL files must be readable. Switch Mail off and on to retry folder access."
+            return FullDiskAccess.MissingGrant(data: "the Mail index and its write-ahead log files")
+                .localizedDescription
         case Envelope.MailError.unsupportedJournalMode:
             return
                 "Mail reading is unavailable because the index is not in WAL mode. iMCP will not change Mail's database settings."
