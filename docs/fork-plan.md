@@ -23,19 +23,21 @@ Run it persistently on `m1`.
 | D4 | Never auto-approve outbound actions (sends). Forward the confirmation to a human through MCP elicitation, with the app window as fallback. An agent must not answer its own confirmation. | Decided |
 | D5 | Add a CLI/TUI as a parallel entry point to the same tools. Shape: a separate binary (D10, see [CLI and TUI](#cli-and-tui)). | Decided |
 | D6 | Run persistently on `m1` in its logged-in GUI session. | Decided |
-| D7 | Sign with the free Personal Team `ZAVJ65P2T8` (personal Apple ID), not an employer team. | Decided |
+| D7 | Sign with the paid individual Apple Developer Program team of the personal Apple Account `jkzh40@gmail.com`, not an employer team. Team ID `ZAVJ65P2T8` (the former free Personal Team ID, now the paid team). Active since 2026-11-29. | Done |
 | D8 | One unsandboxed app with Full Disk Access. It reaches private databases, the `imsg` bridge queue, and private frameworks. No separate Full Disk Access helper. | Decided |
 | D9 | The fork owns Messages helper injection. Remove Homebrew `imsg` and `local.jack.imsg-bridge.plist` from `m1` once the fork's Messages tools replace them. | Decided |
 | D10 | The CLI/TUI is a separate binary with its own signing identifier. Rationale: it scales with heavier CLI and TUI dependencies and keeps the MCP proxy minimal and close to upstream. | Decided |
-| D11 | Weather and Home stay disabled until the paid-team decision. Remove the WeatherKit entitlement and do not build the Home helper. Keep their code so a paid team can re-enable them. | Decided |
+| D11 | Weather ships in Phase 1 in every configuration, with the WeatherKit entitlement and a provisioning profile from `ZAVJ65P2T8`. Home keeps upstream's split: Debug embeds the HomeKit helper, and Release omits it until Developer ID support for the helper is verified. | Decided |
+| D12 | Code hygiene outranks merge isolation. Edit, split, or replace upstream files when that gives the cleaner design. Do not add parallel files or wrappers only to avoid upstream conflicts. | Decided |
+| D13 | Bundle identifier prefix `com.jkzh40`. App `com.jkzh40.iMCP`, proxy `com.jkzh40.imcp-server`, tests `com.jkzh40.iMCP.imcp-serverTests`, Home helper `com.jkzh40.iMCP.Helper`. The proxy's signing identifier stays `imcp-server`. | Decided |
 
 ## Open decisions
 
-1. **Paid membership.** Deferred. A personal membership (US$99/yr) re-enables Weather and Home (D11)
-   and adds notarization. An alternative for Weather alone is a keyless weather API backend.
+None.
 
-Resolved: signing team (D7), sandbox model (D8), Messages bridge ownership (D9),
-CLI shape (D10), Weather and Home for now (D11).
+Resolved: signing team and paid membership (D7), sandbox model (D8), Messages bridge ownership (D9),
+CLI shape (D10), Weather and Home scope (D11), upstream merge policy (D12),
+bundle identifiers (D13).
 
 ## Background research
 
@@ -291,7 +293,7 @@ Tool mapping and gates:
 
 Ownership rules:
 
-1. One chat.db reader. Replace Madrid in the Messages service with `IMsgCore`.
+1. One chat.db reader. Replace Madrid in `App/Services/Messages.swift` with `IMsgCore` (D12).
 2. One helper injector: the fork (D9). `imsg launch` replaces a helper whose version
    differs from the CLI. A fork and Homebrew `imsg` at different versions would replace
    each other's helper, so Homebrew `imsg` and its LaunchAgent go away.
@@ -343,13 +345,13 @@ Tradeoffs between options 2 and 3:
 | Version match with the app | Always, it ships in the bundle | Must track the hello version and tool schemas |
 | MCP stdio mode | Shares a binary with CLI code. Any stdout write in MCP mode corrupts the protocol. | Proxy stays minimal and close to upstream |
 | Dependencies | Argument parser, formatting, and TUI libraries land in the proxy that every agent uses | Free to use heavier TUI dependencies |
-| Upstream merges | Conflicts in `CLI/main.swift` and nearby files | Fewer conflicts in proxy files. The extraction touches them once. |
+| Upstream merges | Conflicts in `CLI/main.swift` and nearby files | Fewer conflicts in proxy files. Not a deciding factor under D12. |
 | Install | One binary. Symlink it onto `PATH`. | Two binaries to sign and install |
 
 Decision (D10): separate binary. Consequences:
 
 1. Extract the client side of `CLI/LocalSocket.swift` (socket discovery, app signature check,
-   hello, credential) into a shared module that both `imcp-server` and the new binary link.
+   hello, credential) into a local SwiftPM package that both `imcp-server` and the new binary link.
    Do not duplicate it.
 2. Extend `CodeRequirement.releaseClient` with a second `signed(identifier:)` clause for the
    new binary. Keep the team pin. Add a test that both identifiers pass and an unknown one fails.
@@ -366,11 +368,22 @@ The approval gate and credentials control client access.
 
 ## Signing
 
-Teams known to Xcode on this Mac (`defaults read com.apple.dt.Xcode IDEProvisioningTeams`):
+Paid team (verified 2026-11-29 at `developer.apple.com/account` → Membership details):
+
+- Team ID `ZAVJ65P2T8`, Apple Developer Program, enrolled as Individual.
+- Renewal date 2027-11-29, US$99 a year. Enrollment ID `FF9255BTW4`.
+- The team keeps the former Personal Team ID, so no team migration applies.
+- The account page reports that the default payment method cannot auto-renew the membership.
+  Add a credit or debit card before the renewal date.
+- Xcode 27.2 (verified 2026-11-29): `jkzh40@gmail.com` is signed in. Team "Jack Zhao" is a
+  Developer Team with role Admin. Manage Certificates offers Developer ID Application.
+  The team holds no signing certificates yet.
+
+Teams known to Xcode on this Mac (`defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier`):
 
 | Team ID | Name | Type |
 |---|---|---|
-| ZAVJ65P2T8 | Jack Zhao (Personal Team) | free |
+| ZAVJ65P2T8 | Jack Zhao | Individual (paid) |
 | 5G7J6NHPQR | Jack Zhao (Personal Team) | free |
 | WE374FT5S8 | ForeFlight LLC | Company |
 | H3K8DY9P33 | Jeppesen | Company |
@@ -380,32 +393,69 @@ Signing identities (`security find-identity -v -p codesigning`):
 
 - This Mac: `Apple Development: Jack Zhao (PN638KFVAY)`, team `WE374FT5S8`, expires 2027-06-25.
 - `m1`: none.
-- No personal-team certificate exists yet. Xcode creates one on the first build with that team.
+- No personal-team certificate exists yet. Xcode creates the Apple Development certificate
+  on the first build with `ZAVJ65P2T8`. Create the Developer ID Application certificate in
+  Xcode → Settings → Accounts → Manage Certificates.
 
 Do not sign with an employer team. The app would hold Full Disk Access, messages, and PIM data.
 The employer's admins could revoke the certificate, and the use likely falls outside
 employer policy and Apple's program terms.
 
-Free Personal Team effects:
+Signing model with the paid team:
 
-- Works: local Apple Development signing, Full Disk Access, Automation, EventKit, Contacts,
-  the `imsg` bridge client.
-- Lost: WeatherKit, the HomeKit helper, notarization, Developer ID distribution.
-- TCC grants bind to the code signature. Keep the same team and certificate across builds.
-- Certificate lifetime for free teams on macOS is unverified.
+- Debug builds on this Mac: Automatic, Apple Development, `ZAVJ65P2T8`.
+- Builds installed on `m1`: Developer ID Application, notarized with `notarytool`.
+  Developer ID runs on any Mac without device registration. An Apple Development build with
+  a provisioning profile runs only on Macs registered to the team.
+- WeatherKit needs a provisioning profile for `com.jkzh40.iMCP` with the WeatherKit
+  capability on the App ID: a development profile for Debug and a Developer ID profile for
+  the `m1` build. WeatherKit can take some time to start working after the capability is first enabled.
+- `CodeRequirement.signed` checks `anchor apple generic` and the leaf certificate's team OU.
+  Apple Development and Developer ID certificates both satisfy it.
+- TCC grants bind to the designated requirement (team and identifier). Keep the team and
+  bundle identifiers fixed across builds.
+- Unverified: whether the Mac Catalyst HomeKit helper can ship with Developer ID.
+
+Current upstream signing settings (checked at `fafda79`):
+
+- App: Automatic, Apple Development, team `TTY35UM57S`, `ENABLE_APP_SANDBOX = YES`.
+- `imcp-server` Release: Manual, `Developer ID Application`, team `TTY35UM57S`.
+- `imcp-server` Debug: Automatic, team `R7AYS6Z734`.
+- Tests: bundle ID `me.mattt.iMCP.imcp-serverTests`.
 
 Fork signing changes:
 
-1. `CodeRequirement.teamIdentifier = "ZAVJ65P2T8"` in `CLI/LocalSocket.swift`.
-2. `DEVELOPMENT_TEAM = ZAVJ65P2T8` and bundle identifiers in `iMCP.xcodeproj`.
-   A new bundle ID moves the container socket path (`LocalSocket.appBundleIdentifier`)
-   and resets TCC grants.
-3. Remove `com.apple.developer.weatherkit` from `App/App.entitlements` and disable the
-   Weather and Home services (D11).
-4. Point Sparkle at the fork's feed or disable it, so upstream releases cannot replace the build.
-5. Remove the App Sandbox entitlement and request Full Disk Access (D8).
-   Sandbox-only code (folder pickers, security-scoped bookmarks, `NSOpenSavePanelDelegate`)
-   becomes removable.
+1. Every target and configuration: `DEVELOPMENT_TEAM = ZAVJ65P2T8`. Debug uses Automatic
+   Apple Development. Release keeps `Developer ID Application` for `imcp-server` and exports
+   the app with Developer ID. Remove the stray Debug team `R7AYS6Z734`.
+2. `CodeRequirement.teamIdentifier = "ZAVJ65P2T8"` in `CLI/LocalSocket.swift`.
+3. Bundle identifiers from D13 in `iMCP.xcodeproj` (`PRODUCT_BUNDLE_IDENTIFIER`,
+   `HELPER_BUNDLE_IDENTIFIER`) and `LocalSocket.appBundleIdentifier = "com.jkzh40.iMCP"`.
+   Set them before the first build that receives TCC grants. A later change resets every grant.
+4. Remove App Sandbox (D8): `ENABLE_APP_SANDBOX = NO` in every app configuration.
+5. Socket path: Release `LocalSocket.clientPaths` returns only the container path today.
+   Without App Sandbox the app has no container. Make `~/Library/Caches/<bundle-id>/imcp.sock`
+   (today's Debug-only `unsandboxedPath`) the only listen and client path in every
+   configuration. Delete the container path and update the socket path tests.
+6. Rewrite `App/App.entitlements` and `App/App.Debug.entitlements`. Remove the entries that
+   only apply in App Sandbox:
+   - `com.apple.security.inherit`
+   - `com.apple.security.personal-information.health`
+   - `com.apple.security.files.user-selected.read-write`
+   - `com.apple.security.temporary-exception.*` (Apple Events, Messages path, Sparkle mach-lookup)
+
+   Add `com.apple.security.automation.apple-events`. Hardened Runtime requires it for
+   AppleScript to Notes, Music, Mail, and Messages.
+7. Weather in every configuration (D11): keep `com.apple.developer.weatherkit` in
+   `App/App.entitlements`, add it to `App/App.Debug.entitlements`, and set
+   `WEATHERKIT_AVAILABLE` in Debug. Automatic signing registers the WeatherKit capability
+   on the App ID. Home keeps upstream's `EMBED_HOME_HELPER` split (Debug `YES`, Release `NO`).
+8. Disable Sparkle: remove `SUFeedURL` from `App/Info.plist`, so upstream releases cannot
+   replace the build. `App.swift` treats a missing feed as inert.
+9. Remove sandbox-only code in its own change: folder pickers, security-scoped bookmarks,
+   and `NSOpenSavePanelDelegate` conformances. They live in the Messages, Notes, Home,
+   VoiceMemos, Phone, Voicemail, and Mail services and `App/Integrations/ClaudeDesktop.swift`.
+   Services read their databases directly under Full Disk Access and report a missing grant.
 
 Why Weather needs a paid team: WeatherKit is an Apple Developer Program service.
 Apple's WeatherKit page lists membership as a requirement and includes 500,000 calls a month
@@ -436,7 +486,8 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 
 ### Steps
 
-1. Build and sign the fork with team `ZAVJ65P2T8`. Install it to `/Applications` on `m1`.
+1. Build the fork with team `ZAVJ65P2T8`, sign it with Developer ID, and notarize it.
+   Install it to `/Applications` on `m1`.
 2. Enable launch at login, or add it to Login Items.
 3. Over Screen Sharing, one time:
    1. Grant Full Disk Access, Reminders, Calendars, Contacts, Automation.
@@ -450,6 +501,8 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 7. Remote clients reach `m1` over SSH stdio:
    `ssh m1 env IMCP_CLIENT_CREDENTIAL=… /Applications/<app>/Contents/MacOS/imcp-server`.
    Unverified: whether an SSH-launched `imcp-server` reaches the GUI session's socket.
+   D8 moves the socket out of the app container, so container data protection no longer applies.
+   Test it on `m1`.
 
 ### Operational risks
 
@@ -463,20 +516,35 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 
 ## Roadmap
 
-1. **Fork setup.** Signing team, bundle ID, entitlements, Sparkle. Build and run locally.
+1. **Fork setup.** Each step is one change ([Signing](#signing) lists the details):
+   1. Signing settings and `CodeRequirement.teamIdentifier`.
+   2. Bundle identifiers (D13).
+   3. App Sandbox off, single unsandboxed socket path, entitlements rewrite.
+   4. WeatherKit in Debug, Sparkle feed removed.
+   5. Check: `swift format lint --strict --recursive .`, `imcp-serverTests`, then run the app
+      locally, connect `imcp-server`, and call a Reminders tool.
+   6. Remove sandbox-only code from the services.
+   7. Developer ID export and notarization for the Release build.
+
+   Deploy this build to `m1` early (see [m1 setup](#m1-setup)) to confirm that the notarized
+   build runs there and keeps its grants across a rebuild.
 2. **CLI.** Separate binary (D10): extract the shared client module, extend the signing
    requirement, then add `tools`, `call`, and `tui`.
-3. **Public-API gaps, low risk.** Calendar recurrence and calendar CRUD, Contacts delete and groups,
-   Music playlist edit, Mail send.
-4. **Messages.** Link `IMsgCore`. Replace Madrid reads. Add send and advanced tools behind gates.
-   Bundle and inject the Messages helper (D9).
+3. **Public-API gaps, low risk.** Extract the RRULE parser from `Reminders.swift` into a shared
+   type, then add Calendar recurrence and calendar CRUD with Calendar tests.
+   Contacts delete and groups, Music playlist edit, Mail send.
+4. **Messages.** First verify that `openclaw/imsg` exports `IMsgCore` as a library product that
+   links into an app, and prototype helper injection on macOS 26.5 (library validation and
+   `imagent` checks are the main technical risk). Then link `IMsgCore`, replace Madrid reads,
+   and add send and advanced tools behind gates. Bundle and inject the Messages helper (D9).
 5. **Confirmation forwarding.** Elicitation presenter for `OutboundConfirmation`. Verify with Hermes on `m1`.
 6. **Deploy to m1.** Steps above.
 7. **Private-API features, only if still needed.** Reminders tags, flags, sections.
    Lossless Notes edits. Mail body index.
 
-Upstream hygiene: about 130 upstream commits landed between 2026-09-01 and 2026-11-24.
-Keep fork changes in new services and new files. Merge `upstream/main` often.
+Upstream merges: about 130 upstream commits landed between 2026-09-01 and 2026-11-24.
+Merge `upstream/main` often and resolve conflicts toward the fork's design (D12).
+Refactor hot spots (`Reminders.swift`, `ServerController.swift`) when a fork change touches them.
 
 ## Alternatives considered
 
