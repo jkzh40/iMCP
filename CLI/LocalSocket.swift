@@ -554,10 +554,6 @@ enum CodeRequirement {
     /// The signing identifier of the iMCP app.
     static let appSigningIdentifier = LocalSocket.appBundleIdentifier
 
-    /// The signing identifier of a Debug build of the app made with `CODE_SIGNING_ALLOWED=NO`,
-    /// which the linker signs ad hoc with the product name.
-    static let unsignedAppSigningIdentifier = "iMCP"
-
     enum Error: Swift.Error, Equatable {
         case invalidRequirement(OSStatus)
         case noSuchCode(OSStatus)
@@ -583,41 +579,11 @@ enum CodeRequirement {
         #"anchor apple generic and identifier "\#(identifier)" and certificate leaf[subject.OU] = "\#(team)""#
     }
 
-    /// The requirement that the app checks in `imcp-server`.
-    static let releaseClient = signed(identifier: serverSigningIdentifier)
-
-    /// The requirement that `imcp-server` checks in the app.
-    static let releaseServer = signed(identifier: appSigningIdentifier)
-
-    #if DEBUG
-        /// Release requirements extended to unsigned Debug builds.
-        ///
-        /// Debug builds made with `CODE_SIGNING_ALLOWED=NO` are signed ad hoc,
-        /// so the only thing to check is the identifier,
-        /// which any process can claim.
-        /// This code isn't compiled into Release builds.
-        static let debugClient = "(\(releaseClient)) or identifier \"\(serverSigningIdentifier)\""
-        static let debugServer =
-            "(\(releaseServer)) or identifier \"\(appSigningIdentifier)\" or identifier \"\(unsignedAppSigningIdentifier)\""
-    #endif
-
     /// The requirement for the process that connects to the app.
-    static var client: String {
-        #if DEBUG
-            debugClient
-        #else
-            releaseClient
-        #endif
-    }
+    static let client = signed(identifier: serverSigningIdentifier)
 
     /// The requirement for the process that listens on the socket.
-    static var server: String {
-        #if DEBUG
-            debugServer
-        #else
-            releaseServer
-        #endif
-    }
+    static let server = signed(identifier: appSigningIdentifier)
 
     /// Parses `requirement` and throws if it isn't valid requirement language.
     static func compile(_ requirement: String) throws -> SecRequirement {

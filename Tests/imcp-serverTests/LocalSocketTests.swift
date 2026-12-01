@@ -45,37 +45,19 @@ final class LocalSocketTests: XCTestCase {
 
     // MARK: - Requirements
 
-    func testReleaseRequirementsPinTeamAndIdentifier() {
+    func testRequirementsPinTeamAndIdentifier() {
         XCTAssertEqual(
-            CodeRequirement.releaseClient,
+            CodeRequirement.client,
             #"anchor apple generic and identifier "imcp-server" and certificate leaf[subject.OU] = "ZAVJ65P2T8""#
         )
         XCTAssertEqual(
-            CodeRequirement.releaseServer,
+            CodeRequirement.server,
             #"anchor apple generic and identifier "com.jkzh40.iMCP" and certificate leaf[subject.OU] = "ZAVJ65P2T8""#
         )
     }
 
-    func testDebugRequirementsExtendReleaseRequirements() {
-        XCTAssertEqual(
-            CodeRequirement.debugClient,
-            #"(\#(CodeRequirement.releaseClient)) or identifier "imcp-server""#
-        )
-        XCTAssertEqual(
-            CodeRequirement.debugServer,
-            #"(\#(CodeRequirement.releaseServer)) or identifier "com.jkzh40.iMCP" or identifier "iMCP""#
-        )
-        XCTAssertEqual(CodeRequirement.client, CodeRequirement.debugClient)
-        XCTAssertEqual(CodeRequirement.server, CodeRequirement.debugServer)
-    }
-
     func testRequirementsCompile() throws {
-        for requirement in [
-            CodeRequirement.releaseClient,
-            CodeRequirement.releaseServer,
-            CodeRequirement.debugClient,
-            CodeRequirement.debugServer,
-        ] {
+        for requirement in [CodeRequirement.client, CodeRequirement.server] {
             XCTAssertNoThrow(try CodeRequirement.compile(requirement), requirement)
         }
         XCTAssertThrowsError(try CodeRequirement.compile("identifier"))
@@ -120,7 +102,7 @@ final class LocalSocketTests: XCTestCase {
         let server = try LocalSocket.accept(listener)
         defer { close(server) }
 
-        for requirement in [CodeRequirement.releaseClient, CodeRequirement.releaseServer, CodeRequirement.client] {
+        for requirement in [CodeRequirement.client, CodeRequirement.server] {
             for usesDynamicCode in [false, true] {
                 XCTAssertFalse(
                     LocalSocket.peerSatisfies(requirement, descriptor: server, usesDynamicCode: usesDynamicCode),

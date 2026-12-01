@@ -649,14 +649,9 @@ See [`LocalSocket`](/CLI/LocalSocket.swift)
 and [`StdioProxy`](/CLI/StdioProxy.swift)
 for implementation details.
 
-Debug builds made with `CODE_SIGNING_ALLOWED=NO` are signed ad hoc,
-so they have no team to check.
-In Debug builds only,
-each side also accepts a peer that has the expected identifier
-(`imcp-server`, or `iMCP` or `com.jkzh40.iMCP` for the app).
-Any process can claim an identifier,
-so don't use Debug builds with your own data.
-Release builds don't contain this code.
+Debug and Release builds check the same requirements.
+A build made with `CODE_SIGNING_ALLOWED=NO` is signed ad hoc,
+so its app and CLI can't connect to each other.
 
 For this project, we created what became
 [the official Swift SDK][swift-sdk]

@@ -142,8 +142,8 @@ final class InMemoryClientRecordStorage: ClientRecordStorage {
 
 /// Stores client records as generic password items in the Keychain.
 ///
-/// Release builds use the data protection keychain,
-/// where the items belong to the app's access group
+/// The items live in the data protection keychain,
+/// where they belong to the app's access group
 /// and other apps can't read, add, or change them.
 /// Each item holds a record in its attributes and no secret data;
 /// the credential itself isn't stored.
@@ -162,38 +162,12 @@ struct KeychainClientRecordStorage: ClientRecordStorage {
 
     var service = "\(Bundle.main.bundleIdentifier ?? LocalSocket.appBundleIdentifier).client-credentials"
 
-    /// Whether to use the data protection keychain.
-    ///
-    /// An unsigned Debug build has no application identifier,
-    /// so the data protection keychain refuses it with `errSecMissingEntitlement`.
-    /// Debug builds then fall back to the login keychain.
-    /// Release builds don't contain the fallback.
-    static let usesDataProtectionKeychain: Bool = {
-        #if DEBUG
-            // The login keychain doesn't limit items to this app:
-            // any process that runs as the same user can add a record there,
-            // including a trusted one, so a Debug build's trust protects nothing.
-            let query: [CFString: Any] = [
-                kSecClass: kSecClassGenericPassword,
-                kSecUseDataProtectionKeychain: true,
-                kSecAttrService: "\(LocalSocket.appBundleIdentifier).entitlement-check",
-                kSecMatchLimit: kSecMatchLimitOne,
-            ]
-            return SecItemCopyMatching(query as CFDictionary, nil) != errSecMissingEntitlement
-        #else
-            return true
-        #endif
-    }()
-
     private var baseQuery: [CFString: Any] {
-        var query: [CFString: Any] = [
+        [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
+            kSecUseDataProtectionKeychain: true,
         ]
-        if Self.usesDataProtectionKeychain {
-            query[kSecUseDataProtectionKeychain] = true
-        }
-        return query
     }
 
     func loadAll() throws -> [ClientRecord] {
@@ -229,9 +203,7 @@ struct KeychainClientRecordStorage: ClientRecordStorage {
         var status = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             item.merge(attributes) { $1 }
-            if Self.usesDataProtectionKeychain {
-                item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            }
+            item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             status = SecItemAdd(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw Error.status(status) }
