@@ -599,7 +599,7 @@ struct LocalSocketHello: Codable, Equatable {
 /// anyone can sign a binary with the identifier `imcp-server`.
 enum CodeRequirement {
     /// The team that signs iMCP and `imcp-server`.
-    static let teamIdentifier = "TTY35UM57S"
+    static let teamIdentifier = "ZAVJ65P2T8"
 
     /// The signing identifier of `imcp-server`.
     ///

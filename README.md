@@ -637,7 +637,7 @@ so it needs no network access or service discovery.
 Before either side sends anything,
 it reads the other's audit token from the socket
 and checks the other's code signature.
-The CLI accepts only an app signed by team `TTY35UM57S`
+The CLI accepts only an app signed by team `ZAVJ65P2T8`
 with the identifier `co.dododo.iMCP`,
 and the app accepts only a CLI signed by the same team
 with the identifier `imcp-server`.
@@ -984,8 +984,8 @@ Release builds set `EMBED_HOME_HELPER = NO` and leave the helper out.
 
 The HomeKit entitlement requires a development certificate and a
 provisioning profile with the HomeKit capability.
-So the helper uses automatic signing with team `TTY35UM57S`
-in both Debug and Release, even though the native Debug app is unsigned.
+So the helper uses automatic signing with team `ZAVJ65P2T8`
+in both Debug and Release.
 To build with another team, change it in the helper target's
 Signing & Capabilities tab.
 The first Mac Catalyst build for a new bundle ID can fail with
