@@ -885,7 +885,6 @@ The window also reports startup and permission errors.
 The Mac's iCloud account must have access to the home,
 and writes can require the owner or administrator role.
 
-Sparkle updates iMCP but not the helper.
 After an iMCP update,
 rebuild the helper from the tag that matches the new version:
 
