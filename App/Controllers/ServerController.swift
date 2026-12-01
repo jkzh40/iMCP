@@ -69,9 +69,7 @@ enum ServiceRegistry {
         if VoicemailService.isSupported {
             services.append(VoicemailService.shared)
         }
-        #if WEATHERKIT_AVAILABLE
-            services.append(WeatherService.shared)
-        #endif
+        services.append(WeatherService.shared)
         return services
     }()
 
@@ -220,18 +218,16 @@ enum ServiceRegistry {
                 )
             )
         }
-        #if WEATHERKIT_AVAILABLE
-            configs.append(
-                ServiceConfig(
-                    name: "Weather",
-                    summary: "Get current weather and daily, hourly, and minute-by-minute forecasts.",
-                    iconName: "cloud.sun.fill",
-                    color: .cyan,
-                    service: WeatherService.shared,
-                    binding: weatherEnabled
-                )
+        configs.append(
+            ServiceConfig(
+                name: "Weather",
+                summary: "Get current weather and daily, hourly, and minute-by-minute forecasts.",
+                iconName: "cloud.sun.fill",
+                color: .cyan,
+                service: WeatherService.shared,
+                binding: weatherEnabled
             )
-        #endif
+        )
         return configs
     }
 }
@@ -1038,7 +1034,7 @@ actor ServerNetworkManager {
     }
 
     private func startListening() {
-        let path = LocalSocket.serverPath(isSandboxed: LocalSocket.isSandboxed)
+        let path = LocalSocket.path()
         do {
             listener = try LocalSocketListener(path: path) { [weak self] descriptor in
                 guard let self else {

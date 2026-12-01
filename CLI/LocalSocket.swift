@@ -4,7 +4,7 @@ import Security
 
 /// The Unix domain socket that connects `imcp-server` to the iMCP app.
 ///
-/// The sandboxed app listens on a socket in its own container,
+/// The app listens on a socket in the user's caches directory,
 /// and `imcp-server` derives the same path from the app's bundle identifier.
 /// Before either side sends anything,
 /// it reads the peer's audit token from the socket
@@ -12,7 +12,7 @@ import Security
 /// The socket replaces Bonjour and loopback TCP,
 /// which let any local process advertise a service or accept a session.
 enum LocalSocket {
-    /// The iMCP app's bundle identifier, which names its sandbox container.
+    /// The iMCP app's bundle identifier, which names its caches directory.
     static let appBundleIdentifier = "co.dododo.iMCP"
 
     /// The name of the socket file in the app's caches directory.
@@ -54,8 +54,7 @@ enum LocalSocket {
 
     /// Returns the home directory of the current user from the user database.
     ///
-    /// `NSHomeDirectory()` returns the container in a sandboxed app,
-    /// and an MCP client can start `imcp-server` with a different `HOME`.
+    /// An MCP client can start `imcp-server` with a different `HOME`.
     static var userHomeDirectory: String {
         if let directory = getpwuid(getuid())?.pointee.pw_dir {
             return String(cString: directory)
@@ -63,55 +62,12 @@ enum LocalSocket {
         return NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
     }
 
-    /// Returns the socket path in the app's sandbox container.
-    static func containerPath(
+    /// Returns the path where the app listens and `imcp-server` connects.
+    static func path(
         homeDirectory: String = userHomeDirectory,
         appBundleIdentifier: String = appBundleIdentifier
     ) -> String {
-        "\(homeDirectory)/Library/Containers/\(appBundleIdentifier)/Data/Library/Caches/\(fileName)"
-    }
-
-    #if DEBUG
-        /// Returns the socket path for a Debug build of the app that runs without App Sandbox.
-        ///
-        /// Debug builds made with `CODE_SIGNING_ALLOWED=NO` have no entitlements,
-        /// so they run outside a container.
-        /// Release builds always run in App Sandbox and never use this path.
-        static func unsandboxedPath(
-            homeDirectory: String = userHomeDirectory,
-            appBundleIdentifier: String = appBundleIdentifier
-        ) -> String {
-            "\(homeDirectory)/Library/Caches/\(appBundleIdentifier)/\(fileName)"
-        }
-    #endif
-
-    /// Returns the paths where `imcp-server` looks for the app, in order.
-    static func clientPaths(homeDirectory: String = userHomeDirectory) -> [String] {
-        #if DEBUG
-            return [
-                containerPath(homeDirectory: homeDirectory),
-                unsandboxedPath(homeDirectory: homeDirectory),
-            ]
-        #else
-            return [containerPath(homeDirectory: homeDirectory)]
-        #endif
-    }
-
-    /// Returns the path where the app listens.
-    ///
-    /// - Parameter isSandboxed: Whether the app runs in App Sandbox.
-    static func serverPath(isSandboxed: Bool, homeDirectory: String = userHomeDirectory) -> String {
-        #if DEBUG
-            if !isSandboxed {
-                return unsandboxedPath(homeDirectory: homeDirectory)
-            }
-        #endif
-        return containerPath(homeDirectory: homeDirectory)
-    }
-
-    /// Whether the current process runs in App Sandbox.
-    static var isSandboxed: Bool {
-        ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+        "\(homeDirectory)/Library/Caches/\(appBundleIdentifier)/\(fileName)"
     }
 
     // MARK: - Sockets
@@ -217,7 +173,6 @@ enum LocalSocket {
             }
 
             // Only the user's own processes can connect.
-            // The container directory is private to the user as well.
             guard chmod(path, 0o600) == 0 else {
                 throw Error.posix(call: "chmod", code: errno)
             }
@@ -445,44 +400,33 @@ enum LocalSocket {
         }
     }
 
-    /// Connects to the first path where a process that satisfies `requirement` listens.
+    /// Connects to the socket at `path` if a process that satisfies `requirement` listens there.
     ///
-    /// Nothing is written to a socket before its listener passes the check
+    /// Nothing is written to the socket before its listener passes the check
     /// and ``checkPeerHoldsConnection(_:token:timeout:)``.
     ///
     /// - Parameter acceptTimeout: How long to wait for the listener to accept the connection.
-    /// - Returns: The connected descriptor and its path.
-    /// - Throws: The error for the last path if no path has a verified listener.
+    /// - Returns: The connected descriptor.
+    /// - Throws: ``CodeRequirement/UntrustedPeer`` if the listener fails the check.
     static func connect(
-        toFirstOf paths: [String],
+        to path: String,
         requiring requirement: String,
         acceptTimeout: Duration = .seconds(3)
-    ) throws -> (descriptor: Int32, path: String) {
-        var lastError: any Swift.Error = Error.posix(call: "connect", code: ENOENT)
-        for path in paths {
-            let descriptor: Int32
-            do {
-                descriptor = try connect(to: path)
-            } catch {
-                lastError = error
-                continue
-            }
-
-            do {
-                let token = try peerAuditToken(of: descriptor)
-                try CodeRequirement.check(auditToken: token, against: requirement, usesDynamicCode: false)
-                try checkPeerHoldsConnection(descriptor, token: token, timeout: acceptTimeout)
-                return (descriptor, path)
-            } catch let error as Error where error.code == ECONNRESET || error.code == ENOTCONN {
-                // The app closed the connection, for example because its server is off.
-                close(descriptor)
-                lastError = error
-            } catch {
-                close(descriptor)
-                lastError = CodeRequirement.UntrustedPeer(path: path, underlying: error)
-            }
+    ) throws -> Int32 {
+        let descriptor = try connect(to: path)
+        do {
+            let token = try peerAuditToken(of: descriptor)
+            try CodeRequirement.check(auditToken: token, against: requirement, usesDynamicCode: false)
+            try checkPeerHoldsConnection(descriptor, token: token, timeout: acceptTimeout)
+            return descriptor
+        } catch let error as Error where error.code == ECONNRESET || error.code == ENOTCONN {
+            // The app closed the connection, for example because its server is off.
+            close(descriptor)
+            throw error
+        } catch {
+            close(descriptor)
+            throw CodeRequirement.UntrustedPeer(path: path, underlying: error)
         }
-        throw lastError
     }
 
     /// Reads bytes up to and including the first newline, one byte at a time,

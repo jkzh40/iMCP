@@ -23,31 +23,16 @@ final class LocalSocketTests: XCTestCase {
 
     // MARK: - Paths
 
-    func testContainerPathIsInAppContainerCaches() {
+    func testPathIsInUserCachesForAppBundleIdentifier() {
         XCTAssertEqual(
-            LocalSocket.containerPath(homeDirectory: "/Users/someone"),
-            "/Users/someone/Library/Containers/co.dododo.iMCP/Data/Library/Caches/imcp.sock"
+            LocalSocket.path(homeDirectory: "/Users/someone"),
+            "/Users/someone/Library/Caches/co.dododo.iMCP/imcp.sock"
         )
     }
 
-    func testSandboxedServerPathIsFirstClientPath() {
-        let home = "/Users/someone"
-        XCTAssertEqual(
-            LocalSocket.serverPath(isSandboxed: true, homeDirectory: home),
-            LocalSocket.clientPaths(homeDirectory: home).first
-        )
-    }
-
-    func testUnsandboxedDebugServerPathIsAClientPath() {
-        let home = "/Users/someone"
-        let path = LocalSocket.serverPath(isSandboxed: false, homeDirectory: home)
-        XCTAssertEqual(path, "/Users/someone/Library/Caches/co.dododo.iMCP/imcp.sock")
-        XCTAssertTrue(LocalSocket.clientPaths(homeDirectory: home).contains(path))
-    }
-
-    func testContainerPathFitsForLongUserNames() throws {
+    func testPathFitsForLongUserNames() throws {
         let home = "/Users/" + String(repeating: "a", count: 32)
-        XCTAssertNoThrow(try LocalSocket.address(for: LocalSocket.containerPath(homeDirectory: home)))
+        XCTAssertNoThrow(try LocalSocket.address(for: LocalSocket.path(homeDirectory: home)))
     }
 
     func testAddressRejectsPathLongerThanSunPath() {
@@ -240,18 +225,13 @@ final class LocalSocketTests: XCTestCase {
 
     // MARK: - Connecting
 
-    func testConnectSkipsMissingPathsAndChecksListener() throws {
+    func testConnectChecksListener() throws {
         let path = directory + "/server.sock"
         let listener = try LocalSocket.listen(at: path) { _ in false }
         defer { close(listener) }
         let accepted = acceptInBackground(listener)
 
-        let (descriptor, connectedPath) = try LocalSocket.connect(
-            toFirstOf: [directory + "/missing.sock", path],
-            requiring: "always"
-        )
-        close(descriptor)
-        XCTAssertEqual(connectedPath, path)
+        close(try LocalSocket.connect(to: path, requiring: "always"))
         close(try accepted())
     }
 
@@ -263,7 +243,7 @@ final class LocalSocketTests: XCTestCase {
         // Nothing accepts the connection, so no process has its other end open,
         // as when the process that the token names isn't the one that holds the listener.
         XCTAssertThrowsError(
-            try LocalSocket.connect(toFirstOf: [path], requiring: "always", acceptTimeout: .milliseconds(100))
+            try LocalSocket.connect(to: path, requiring: "always", acceptTimeout: .milliseconds(100))
         ) { error in
             let untrusted = error as? CodeRequirement.UntrustedPeer
             XCTAssertEqual(untrusted?.path, path)
@@ -308,7 +288,7 @@ final class LocalSocketTests: XCTestCase {
         let listener = try LocalSocket.listen(at: path) { _ in false }
         defer { close(listener) }
 
-        XCTAssertThrowsError(try LocalSocket.connect(toFirstOf: [path], requiring: CodeRequirement.server)) { error in
+        XCTAssertThrowsError(try LocalSocket.connect(to: path, requiring: CodeRequirement.server)) { error in
             XCTAssertEqual((error as? CodeRequirement.UntrustedPeer)?.path, path)
         }
 
@@ -321,7 +301,7 @@ final class LocalSocketTests: XCTestCase {
 
     func testConnectReportsMissingApp() {
         XCTAssertThrowsError(
-            try LocalSocket.connect(toFirstOf: [directory + "/missing.sock"], requiring: "always")
+            try LocalSocket.connect(to: directory + "/missing.sock", requiring: "always")
         ) { error in
             XCTAssertEqual((error as? LocalSocket.Error)?.code, ENOENT)
         }

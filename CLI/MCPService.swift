@@ -12,10 +12,8 @@ actor MCPService: Service {
         while !Task.isShuttingDownGracefully {
             do {
                 // Check the app's code signature before writing anything to the socket.
-                let (socket, path) = try LocalSocket.connect(
-                    toFirstOf: LocalSocket.clientPaths(),
-                    requiring: CodeRequirement.server
-                )
+                let path = LocalSocket.path()
+                let socket = try LocalSocket.connect(to: path, requiring: CodeRequirement.server)
                 hasReportedUnavailable = false
                 await log.info("Connected to iMCP at \(path)")
 

@@ -630,8 +630,9 @@ iMCP is a macOS app that bundles a command-line executable, `imcp-server`.
   ([stdio transport][mcp-transports]).
 
 The app and CLI communicate over a Unix domain socket
-in the app's sandbox container, at
-`~/Library/Containers/co.dododo.iMCP/Data/Library/Caches/imcp.sock`.
+in the user's caches directory, at
+`~/Library/Caches/co.dododo.iMCP/imcp.sock`.
+Only the user can connect to it.
 The CLI derives that path from the app's bundle identifier,
 so it needs no network access or service discovery.
 Before either side sends anything,
@@ -649,13 +650,10 @@ and [`StdioProxy`](/CLI/StdioProxy.swift)
 for implementation details.
 
 Debug builds made with `CODE_SIGNING_ALLOWED=NO` are signed ad hoc,
-so they have no team to check and no App Sandbox entitlement.
+so they have no team to check.
 In Debug builds only,
 each side also accepts a peer that has the expected identifier
-(`imcp-server`, or `iMCP` or `co.dododo.iMCP` for the app),
-and an unsandboxed app listens at
-`~/Library/Caches/co.dododo.iMCP/imcp.sock`,
-which the Debug CLI tries after the container path.
+(`imcp-server`, or `iMCP` or `co.dododo.iMCP` for the app).
 Any process can claim an identifier,
 so don't use Debug builds with your own data.
 Release builds don't contain this code.
