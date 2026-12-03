@@ -1,9 +1,6 @@
 import Network
 
 /// Bonjour helpers that the app uses to find iMCP Helper.
-///
-/// `imcp-server` connects to the app over a Unix domain socket
-/// and doesn't use Bonjour.
 enum BonjourDiscovery {
     /// Returns whether `result` is a service advertised by this Mac.
     ///
