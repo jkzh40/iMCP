@@ -79,7 +79,7 @@ final class ServiceWritesTests: XCTestCase {
                 "music_playlist_add_tracks", "music_playlist_remove_tracks",
             ]
         )
-        XCTAssertEqual(MailService.shared.writeToolNames, ["mail_compose"])
+        XCTAssertEqual(MailService.shared.writeToolNames, ["mail_compose", "mail_send"])
     }
 
     // MARK: - Defaults

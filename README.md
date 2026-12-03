@@ -52,7 +52,7 @@ See [docs/fork-plan.md](docs/fork-plan.md) for what differs and why.
       <img src="Assets/mail.svg" width="48" height="48" alt="" role="presentation"/>
     </th>
     <td><strong>Mail</strong></td>
-    <td>List mailboxes, search messages by sender, subject, mailbox, date, or read status, read messages stored on your Mac, and open new drafts in your default email app. Reading mail needs <a href="#mail-access-and-search">access to your Mail folder</a>.</td>
+    <td>List mailboxes, search messages by sender, subject, mailbox, date, or read status, read messages stored on your Mac, open new drafts in your default email app, and send plain-text email from Mail after you approve each message on the Mac. Reading mail needs <a href="#mail-access-and-search">access to your Mail folder</a>.</td>
   </tr>
   <tr>
     <th width="48">

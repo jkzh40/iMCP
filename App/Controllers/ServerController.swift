@@ -143,7 +143,7 @@ enum ServiceRegistry {
             ),
             ServiceConfig(
                 name: "Mail",
-                summary: "Search and read the mail stored on your Mac, and open new drafts in your email app.",
+                summary: "Search and read the mail stored on your Mac, open drafts, and send mail you approve.",
                 iconName: "envelope.fill",
                 color: .blue,
                 service: MailService.shared,
@@ -823,8 +823,8 @@ actor MCPConnectionManager {
                     }
                     return approved
                 },
-                registerHandlers: { [weak self] in
-                    await self?.registerHandlers()
+                registerHandlers: { [weak self] clientInfo in
+                    await self?.registerHandlers(clientName: clientInfo.name)
                 }
             )
 
@@ -843,10 +843,11 @@ actor MCPConnectionManager {
         }
     }
 
-    private func registerHandlers() async {
+    private func registerHandlers(clientName: String) async {
         await parentManager.registerHandlers(
             for: server,
             connectionID: connectionID,
+            clientName: clientName,
             gate: approvalGate
         )
     }
@@ -1278,8 +1279,12 @@ actor ServerNetworkManager {
     func registerHandlers(
         for server: MCP.Server,
         connectionID: UUID,
+        clientName: String,
         gate: ConnectionApprovalGate
     ) async {
+        // Outbound actions ask the person in a window on this Mac.
+        let context = ToolCallContext(clientName: clientName, confirmer: MacOutboundConfirmer())
+
         await server.withApprovedMethodHandler(ListPrompts.self, gate: gate) { _ in
             log.debug("Handling ListPrompts request for \(connectionID)")
             return ListPrompts.Result(prompts: [])
@@ -1375,12 +1380,10 @@ actor ServerNetworkManager {
                     isServiceEnabled
                 {
                     do {
-                        guard
-                            let value = try await service.call(
-                                tool: params.name,
-                                with: params.arguments ?? [:]
-                            )
-                        else {
+                        let value = try await ToolCallContext.$current.withValue(context) {
+                            try await service.call(tool: params.name, with: params.arguments ?? [:])
+                        }
+                        guard let value else {
                             continue
                         }
 

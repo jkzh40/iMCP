@@ -15,12 +15,16 @@ final class MailService: Service, Sendable {
     /// The store for the Mail folder.
     /// A store runs one operation at a time, so concurrent reads wait their turn.
     private let store: Envelope.Store
+    private let sender: any MailSending
 
     /// Creates a service for a Mail folder.
-    /// - Parameter mailDirectoryURL: The Mail folder to read.
-    ///   The default is `~/Library/Mail`.
-    init(mailDirectoryURL: URL? = nil) {
+    /// - Parameters:
+    ///   - mailDirectoryURL: The Mail folder to read.
+    ///     The default is `~/Library/Mail`.
+    ///   - sender: What `mail_send` hands an approved message to.
+    init(mailDirectoryURL: URL? = nil, sender: any MailSending = AppleMailSender()) {
         self.store = Envelope.Store(root: mailDirectoryURL ?? defaultMailDirectoryURL)
+        self.sender = sender
     }
 
     var isActivated: Bool {
@@ -29,7 +33,7 @@ final class MailService: Service, Sendable {
 
     /// Explains a missing Full Disk Access grant when the index is not readable.
     ///
-    /// Activation never throws: `mail_compose` needs no access to the Mail folder,
+    /// Activation never throws: `mail_compose` and `mail_send` need no access to the Mail folder,
     /// so the service stays on without the grant.
     func activate() async throws {
         guard !canAccessDatabase else { return }
@@ -37,6 +41,11 @@ final class MailService: Service, Sendable {
     }
 
     var tools: [Tool] {
+        return readAndComposeTools + [sendTool(sender: sender)]
+    }
+
+    /// The tools that read the Mail index and open drafts. `mail_send` is in `MailSend.swift`.
+    @ToolBuilder private var readAndComposeTools: [Tool] {
         Tool(
             name: "mail_mailboxes_list",
             description:
@@ -229,7 +238,7 @@ final class MailService: Service, Sendable {
     }
 
     /// Returns an optional argument, or throws if it is present with the wrong type.
-    private func argument<T>(
+    func argument<T>(
         _ name: String,
         in arguments: [String: Value],
         as transform: (Value) -> T?

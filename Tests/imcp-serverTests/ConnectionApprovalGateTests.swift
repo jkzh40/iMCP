@@ -185,7 +185,7 @@ private struct Connection {
             transport: serverTransport,
             gate: gate,
             approve: { _ in await decision.wait() },
-            registerHandlers: {
+            registerHandlers: { _ in
                 await server.withApprovedMethodHandler(ListTools.self, gate: gate) { _ in
                     ListTools.Result(tools: [])
                 }

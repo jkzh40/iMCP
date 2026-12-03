@@ -88,6 +88,20 @@ protocol OutboundConfirming: Sendable {
     func confirm(_ request: OutboundConfirmationRequest) async -> OutboundConfirmationAnswer
 }
 
+/// The tool call that a tool serves, as the server describes it.
+///
+/// The server binds `current` around each tool call.
+/// A tool with an outbound action asks `confirmer`,
+/// and refuses to act when no call is bound.
+struct ToolCallContext: Sendable {
+    /// The name that the calling MCP client gave when it connected, if known.
+    let clientName: String?
+    /// Asks the person to approve the call's outbound actions.
+    let confirmer: any OutboundConfirming
+
+    @TaskLocal static var current: ToolCallContext?
+}
+
 extension OutboundConfirming {
     /// Runs `perform` only if the person approves, and throws `OutboundConfirmationError` otherwise.
     ///

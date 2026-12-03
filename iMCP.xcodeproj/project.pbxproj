@@ -108,6 +108,8 @@
 		E1EC00000000000000020001 /* ../../App/Services/Calendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000020000 /* ../../App/Services/Calendar.swift */; };
 		E1EC00000000000000020003 /* ../../App/Services/CalendarCalendars.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000020002 /* ../../App/Services/CalendarCalendars.swift */; };
 		E1EC00000000000000030001 /* ../../App/Services/MusicPlaylistEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000030000 /* ../../App/Services/MusicPlaylistEditing.swift */; };
+		E1EC00000000000000040001 /* MailSendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000040000 /* MailSendTests.swift */; };
+		E1EC00000000000000040003 /* ../../App/Services/MailSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000040002 /* ../../App/Services/MailSend.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -216,6 +218,8 @@
 		E1EC00000000000000020000 /* ../../App/Services/Calendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/Calendar.swift; sourceTree = "<group>"; };
 		E1EC00000000000000020002 /* ../../App/Services/CalendarCalendars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/CalendarCalendars.swift; sourceTree = "<group>"; };
 		E1EC00000000000000030000 /* ../../App/Services/MusicPlaylistEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/MusicPlaylistEditing.swift; sourceTree = "<group>"; };
+		E1EC00000000000000040000 /* MailSendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailSendTests.swift; sourceTree = "<group>"; };
+		E1EC00000000000000040002 /* ../../App/Services/MailSend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/MailSend.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -378,6 +382,8 @@
 				D2E1A00000000000000000D3 /* ../../App/Extensions/AppKit+Extensions.swift */,
 				D2E1A00000000000000000E3 /* ../../App/Extensions/EventKit+Extensions.swift */,
 				A50000000000000000000010 /* MailTests.swift */,
+				E1EC00000000000000040002 /* ../../App/Services/MailSend.swift */,
+				E1EC00000000000000040000 /* MailSendTests.swift */,
 				A50000000000000000000011 /* ../../App/Services/Mail.swift */,
 				A50000000000000000000013 /* ../../App/Services/FullDiskAccess.swift */,
 				D2E000000000000000000010 /* NotesInlineTests.swift */,
@@ -757,6 +763,8 @@
 				D2E1A00000000000000000D4 /* ../../App/Extensions/AppKit+Extensions.swift in Sources */,
 				D2E1A00000000000000000E4 /* ../../App/Extensions/EventKit+Extensions.swift in Sources */,
 				A50000000000000000000020 /* MailTests.swift in Sources */,
+				E1EC00000000000000040003 /* ../../App/Services/MailSend.swift in Sources */,
+				E1EC00000000000000040001 /* MailSendTests.swift in Sources */,
 				A50000000000000000000021 /* ../../App/Services/Mail.swift in Sources */,
 				A50000000000000000000023 /* ../../App/Services/FullDiskAccess.swift in Sources */,
 				D2E000000000000000000020 /* NotesInlineTests.swift in Sources */,

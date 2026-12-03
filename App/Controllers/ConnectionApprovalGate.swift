@@ -61,16 +61,16 @@ extension MCP.Server {
     ///   - transport: The transport for the connection.
     ///   - gate: The approval state of the connection.
     ///   - approve: Asks the user to approve the client. Runs at most once.
-    ///   - registerHandlers: Registers the handlers. Runs only after approval.
+    ///   - registerHandlers: Registers the handlers for the approved client. Runs only after approval.
     func start(
         transport: any Transport,
         gate: ConnectionApprovalGate,
         approve: @escaping @Sendable (Client.Info) async -> Bool,
-        registerHandlers: @escaping @Sendable () async -> Void
+        registerHandlers: @escaping @Sendable (Client.Info) async -> Void
     ) async throws {
         try await start(transport: transport) { clientInfo, _ in
             try await gate.approve { await approve(clientInfo) }
-            await registerHandlers()
+            await registerHandlers(clientInfo)
         }
     }
 
