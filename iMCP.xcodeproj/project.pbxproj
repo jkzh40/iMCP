@@ -101,6 +101,8 @@
 		C11000000000000000000023 /* ../../Command/ToolOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000022 /* ../../Command/ToolOutput.swift */; };
 		C11000000000000000000025 /* ToolArgumentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000024 /* ToolArgumentsTests.swift */; };
 		C11000000000000000000027 /* ToolOutputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000026 /* ToolOutputTests.swift */; };
+		E1EC00000000000000000001 /* RecurrenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000000000 /* RecurrenceTests.swift */; };
+		E1EC00000000000000000003 /* ../../App/Services/Recurrence.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000000002 /* ../../App/Services/Recurrence.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -202,6 +204,8 @@
 		C11000000000000000000022 /* ../../Command/ToolOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../Command/ToolOutput.swift; sourceTree = "<group>"; };
 		C11000000000000000000024 /* ToolArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolArgumentsTests.swift; sourceTree = "<group>"; };
 		C11000000000000000000026 /* ToolOutputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolOutputTests.swift; sourceTree = "<group>"; };
+		E1EC00000000000000000000 /* RecurrenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecurrenceTests.swift; sourceTree = "<group>"; };
+		E1EC00000000000000000002 /* ../../App/Services/Recurrence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/Recurrence.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -352,6 +356,8 @@
 				A40000000000000000000013 /* ../../Shared/Extensions/Bundle+Extensions.swift */,
 				A40000000000000000000014 /* ../../Shared/Models/Service.swift */,
 				D2E1A00000000000000000A1 /* RemindersQueryTests.swift */,
+				E1EC00000000000000000002 /* ../../App/Services/Recurrence.swift */,
+				E1EC00000000000000000000 /* RecurrenceTests.swift */,
 				D2E1A00000000000000000A3 /* ../../App/Services/RemindersQuery.swift */,
 				D2E1A00000000000000000C3 /* ../../App/Services/Reminders.swift */,
 				D2E1A00000000000000000D3 /* ../../App/Extensions/AppKit+Extensions.swift */,
@@ -724,6 +730,8 @@
 				A40000000000000000000023 /* ../../Shared/Extensions/Bundle+Extensions.swift in Sources */,
 				A40000000000000000000024 /* ../../Shared/Models/Service.swift in Sources */,
 				D2E1A00000000000000000A2 /* RemindersQueryTests.swift in Sources */,
+				E1EC00000000000000000003 /* ../../App/Services/Recurrence.swift in Sources */,
+				E1EC00000000000000000001 /* RecurrenceTests.swift in Sources */,
 				D2E1A00000000000000000A4 /* ../../App/Services/RemindersQuery.swift in Sources */,
 				D2E1A00000000000000000C4 /* ../../App/Services/Reminders.swift in Sources */,
 				D2E1A00000000000000000D4 /* ../../App/Extensions/AppKit+Extensions.swift in Sources */,

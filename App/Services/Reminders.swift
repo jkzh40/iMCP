@@ -9,23 +9,6 @@ import OrderedCollections
 
 private let log = Logger.service("reminders")
 
-/// Day names as the reminders tools accept and emit them: bare names for
-/// every week, ordinal-prefixed names for one weekday of the month.
-private let recurrenceDayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-private let recurrenceDayValues =
-    recurrenceDayNames
-    + [
-        "first", "second", "third", "fourth", "fifth", "last",
-        "second-to-last", "third-to-last", "fourth-to-last", "fifth-to-last",
-    ].flatMap { ordinal in
-        recurrenceDayNames.map { "\(ordinal) \($0)" }
-    }
-
-private let monthNames = [
-    "january", "february", "march", "april", "may", "june", "july", "august",
-    "september", "october", "november", "december",
-]
-
 /// Reminder properties accepted by both `reminders_create` and `reminders_update`.
 /// Passing `null` for an optional property in `reminders_update` clears it.
 private let reminderProperties: OrderedDictionary<String, JSONSchema> = [
@@ -57,78 +40,10 @@ private let reminderProperties: OrderedDictionary<String, JSONSchema> = [
         ),
         .null,
     ]),
-    "recurrence": .anyOf([
-        .string(
-            description:
-                "Recurrence spec: daily, weekly, monthly, or yearly, then optionally an interval xN and details. Examples: \"weekly mon,wed,fri\", \"monthly 1,15\", \"monthly 4th-fri\", \"monthly last-fri\", \"daily x2\", \"monthly x2 last-fri\". \"clear\", \"none\", or \"never\" stops repeating. A repeating reminder needs a due date."
-        ),
-        .object(
-            description:
-                "Recurrence rule for a repeating reminder. Pass null to stop repeating.",
-            properties: [
-                "frequency": .string(
-                    description: "How often the reminder repeats",
-                    enum: [
-                        .string("daily"), .string("weekly"), .string("monthly"),
-                        .string("yearly"),
-                    ]
-                ),
-                "interval": .integer(
-                    description: "Repeat every N units of the frequency",
-                    default: .int(1),
-                    minimum: 1
-                ),
-                "daysOfTheWeek": .array(
-                    description:
-                        "Days of the week the reminder repeats on; prefix an ordinal (first through fifth, last, or second-to-last through fifth-to-last) to repeat on one weekday of the month, e.g. \"second tuesday\"",
-                    items: .string(enum: recurrenceDayValues.map { .string($0) })
-                ),
-                "daysOfTheMonth": .array(
-                    description:
-                        "Days of the month the reminder repeats on; nonzero, with negatives counting from the end (-1 is the last day)",
-                    items: .integer(minimum: -31, maximum: 31)
-                ),
-                "monthsOfTheYear": .array(
-                    description: "Months the reminder repeats in",
-                    items: .string(enum: monthNames.map { .string($0) })
-                ),
-                "weeksOfTheYear": .array(
-                    description:
-                        "Weeks of the year the reminder repeats in; nonzero, with negatives counting from the end",
-                    items: .integer(minimum: -53, maximum: 53)
-                ),
-                "daysOfTheYear": .array(
-                    description:
-                        "Days of the year the reminder repeats on; nonzero, with negatives counting from the end",
-                    items: .integer(minimum: -366, maximum: 366)
-                ),
-                "setPositions": .array(
-                    description:
-                        "Which of the matched occurrences to keep; nonzero, e.g. -1 for the last one of each period",
-                    items: .integer(minimum: -366, maximum: 366)
-                ),
-                "end": .object(
-                    description:
-                        "End condition; omit to repeat indefinitely. Pass date or count, not both.",
-                    properties: [
-                        "date": .string(
-                            description:
-                                "Date of the last occurrence (inclusive; a date-only value includes that whole day)",
-                            format: .dateTime
-                        ),
-                        "count": .integer(
-                            description: "Total number of occurrences",
-                            minimum: 1
-                        ),
-                    ],
-                    additionalProperties: false
-                ),
-            ],
-            required: ["frequency"],
-            additionalProperties: false
-        ),
-        .null,
-    ]),
+    "recurrence": Recurrence.schema(
+        subject: "reminder",
+        note: "A repeating reminder needs a due date."
+    ),
     "priority": .anyOf([
         .string(
             description: "Priority name",
@@ -1708,7 +1623,7 @@ final class RemindersService: Service {
             fields["modifiedAt"] = .string(Self.iso8601String(modified))
         }
         if let rule = reminder.recurrenceRules?.first {
-            fields["recurrence"] = Self.value(for: rule)
+            fields["recurrence"] = Recurrence.value(for: rule)
         }
         let alarms = (reminder.alarms ?? []).map { Self.value(for: $0) }
         if !alarms.isEmpty { fields["alarms"] = .array(alarms) }
@@ -1881,30 +1796,10 @@ final class RemindersService: Service {
         let newPriority = try Self.priorityChange(arguments["priority"])
         let newCompleted = try Self.boolChange(arguments["completed"], description: "completed")
         let newRecurrence: PropertyChange<EKRecurrenceRule>
-        switch arguments["recurrence"] {
-        case nil:
-            newRecurrence = .absent
-        case .object(let recurrence):
-            newRecurrence = .set(try Self.recurrenceRule(from: recurrence))
-        case .string(let spec):
-            switch try RemindersQuery.parseRecurrence(spec) {
-            case .clear: newRecurrence = .clear
-            case .rule(let rule): newRecurrence = .set(Self.recurrenceRule(from: rule))
-            }
-        case .null:
-            newRecurrence = .clear
-        default:
-            // inputSchema is advertised, not enforced: a recurrence value
-            // of any other shape is an error, not a silently non-recurring
-            // reminder.
-            throw NSError(
-                domain: "RemindersError",
-                code: 2,
-                userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "Recurrence must be a spec string, an object, or null."
-                ]
-            )
+        switch try arguments["recurrence"].map(Recurrence.change(from:)) {
+        case nil: newRecurrence = .absent
+        case .set(let rule): newRecurrence = .set(rule)
+        case .clear: newRecurrence = .clear
         }
 
         // inputSchema is advertised, not enforced: a present value with the
@@ -2082,32 +1977,6 @@ final class RemindersService: Service {
         }
     }
 
-    /// Builds an EventKit rule from a parsed recurrence string.
-    private static func recurrenceRule(from spec: RemindersQuery.RecurrenceSpec) -> EKRecurrenceRule {
-        let frequency: EKRecurrenceFrequency
-        switch spec.frequency {
-        case .daily: frequency = .daily
-        case .weekly: frequency = .weekly
-        case .monthly: frequency = .monthly
-        case .yearly: frequency = .yearly
-        }
-        let days = spec.weekdays.compactMap { day -> EKRecurrenceDayOfWeek? in
-            guard let weekday = EKWeekday(rawValue: day.weekday) else { return nil }
-            return EKRecurrenceDayOfWeek(weekday, weekNumber: day.ordinal)
-        }
-        return EKRecurrenceRule(
-            recurrenceWith: frequency,
-            interval: spec.interval,
-            daysOfTheWeek: days.isEmpty ? nil : days,
-            daysOfTheMonth: spec.monthDays.isEmpty ? nil : spec.monthDays.map { NSNumber(value: $0) },
-            monthsOfTheYear: nil,
-            weeksOfTheYear: nil,
-            daysOfTheYear: nil,
-            setPositions: nil,
-            end: nil
-        )
-    }
-
     /// A property as the update tools see it: untouched, changed, or cleared.
     private enum PropertyChange<Value> {
         case absent
@@ -2279,233 +2148,10 @@ final class RemindersService: Service {
         }
 
         if let recurrenceRule = reminder.recurrenceRules?.first {
-            fields["recurrence"] = Self.value(for: recurrenceRule)
+            fields["recurrence"] = Recurrence.value(for: recurrenceRule)
         }
 
         return .object(fields)
-    }
-
-    /// Builds a recurrence rule from a recurrence configuration object.
-    private static func recurrenceRule(from config: [String: Value]) throws -> EKRecurrenceRule {
-        // inputSchema is advertised, not enforced, and the object declares
-        // `additionalProperties: false`: a typo like `interva` must not
-        // parse as its absent sibling and silently build a different rule.
-        let recurrenceKeys: Set<String> = [
-            "frequency", "interval", "daysOfTheWeek", "daysOfTheMonth",
-            "monthsOfTheYear", "weeksOfTheYear", "daysOfTheYear", "setPositions",
-            "end",
-        ]
-        if let unknownKey = config.keys.filter({ !recurrenceKeys.contains($0) }).sorted().first {
-            throw NSError(
-                domain: "RemindersError",
-                code: 2,
-                userInfo: [
-                    NSLocalizedDescriptionKey: "Unknown recurrence property \"\(unknownKey)\"."
-                ]
-            )
-        }
-
-        guard let frequencyValue = config["frequency"] else {
-            throw NSError(
-                domain: "RemindersError",
-                code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Recurrence frequency is required"]
-            )
-        }
-        guard case .string(let frequencyString) = frequencyValue else {
-            throw NSError(
-                domain: "RemindersError",
-                code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Recurrence frequency must be a string."]
-            )
-        }
-        let frequency: EKRecurrenceFrequency
-        switch frequencyString {
-        case "daily": frequency = .daily
-        case "weekly": frequency = .weekly
-        case "monthly": frequency = .monthly
-        case "yearly": frequency = .yearly
-        default:
-            throw NSError(
-                domain: "RemindersError",
-                code: 2,
-                userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "Unknown recurrence frequency \"\(frequencyString)\". Expected daily, weekly, monthly, or yearly."
-                ]
-            )
-        }
-
-        var interval = 1
-        if let intervalValue = config["interval"] {
-            interval = try Self.integerValue(intervalValue, description: "Recurrence interval")
-            guard interval >= 1 else {
-                throw NSError(
-                    domain: "RemindersError",
-                    code: 2,
-                    userInfo: [
-                        NSLocalizedDescriptionKey: "Recurrence interval must be at least 1."
-                    ]
-                )
-            }
-        }
-
-        var daysOfTheWeek: [EKRecurrenceDayOfWeek]?
-        if let dayValues = try Self.arrayValue(config["daysOfTheWeek"], named: "daysOfTheWeek") {
-            daysOfTheWeek = try dayValues.map { dayValue in
-                guard case .string(let dayName) = dayValue,
-                    let day = EKRecurrenceDayOfWeek.day(named: dayName)
-                else {
-                    throw NSError(
-                        domain: "RemindersError",
-                        code: 2,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "Unknown day of the week. Expected sunday through saturday, optionally prefixed with first through fifth, last, or second-to-last through fifth-to-last."
-                        ]
-                    )
-                }
-                return day
-            }
-        }
-
-        let daysOfTheMonth = try Self.integers(
-            config["daysOfTheMonth"],
-            named: "days of the month",
-            in: -31 ... 31
-        )
-        var monthsOfTheYear: [NSNumber]? = nil
-        if let monthValues = try Self.arrayValue(
-            config["monthsOfTheYear"],
-            named: "monthsOfTheYear"
-        ) {
-            monthsOfTheYear = try monthValues.map { monthValue in
-                guard case .string(let monthName) = monthValue,
-                    let index = monthNames.firstIndex(of: monthName.lowercased())
-                else {
-                    throw NSError(
-                        domain: "RemindersError",
-                        code: 2,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "Unknown month. Expected january through december."
-                        ]
-                    )
-                }
-                return NSNumber(value: index + 1)
-            }
-        }
-        let weeksOfTheYear = try Self.integers(
-            config["weeksOfTheYear"],
-            named: "weeks of the year",
-            in: -53 ... 53
-        )
-        let daysOfTheYear = try Self.integers(
-            config["daysOfTheYear"],
-            named: "days of the year",
-            in: -366 ... 366
-        )
-        let setPositions = try Self.integers(
-            config["setPositions"],
-            named: "set positions",
-            in: -366 ... 366
-        )
-
-        var end: EKRecurrenceEnd?
-        if let endValue = config["end"] {
-            guard case .object(let endConfig) = endValue else {
-                throw NSError(
-                    domain: "RemindersError",
-                    code: 2,
-                    userInfo: [NSLocalizedDescriptionKey: "Recurrence end must be an object."]
-                )
-            }
-            // The end object also declares additionalProperties: false.
-            if let unknownEndKey = endConfig.keys
-                .filter({ !["date", "count"].contains($0) })
-                .sorted()
-                .first
-            {
-                throw NSError(
-                    domain: "RemindersError",
-                    code: 2,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Unknown recurrence end property \"\(unknownEndKey)\"."
-                    ]
-                )
-            }
-            let hasDate = endConfig["date"] != nil
-            let hasCount = endConfig["count"] != nil
-            guard hasDate != hasCount else {
-                throw NSError(
-                    domain: "RemindersError",
-                    code: 2,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Recurrence end requires either date or count; passing both is ambiguous."
-                    ]
-                )
-            }
-            if hasDate {
-                guard case .string(let dateString)? = endConfig["date"],
-                    let parsedDate = ISO8601DateFormatter.parsedLenientISO8601Date(
-                        fromISO8601String: dateString
-                    )
-                else {
-                    throw NSError(
-                        domain: "RemindersError",
-                        code: 2,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "Recurrence end date is not a valid ISO 8601 date."
-                        ]
-                    )
-                }
-                // EKRecurrenceEnd's date is the last instant a recurrence may
-                // start on (inclusive, like RFC 5545 UNTIL), so a date-only
-                // value covers that whole day instead of stopping at midnight.
-                let endDate: Date
-                if parsedDate.isDateOnly {
-                    endDate =
-                        Calendar.current.date(
-                            byAdding: DateComponents(day: 1, second: -1),
-                            to: Calendar.current.startOfDay(for: parsedDate.date)
-                        ) ?? parsedDate.date
-                } else {
-                    endDate = parsedDate.date
-                }
-                end = EKRecurrenceEnd(end: endDate)
-            } else {
-                let count = try Self.integerValue(
-                    endConfig["count"] ?? .null,
-                    description: "Recurrence end count"
-                )
-                guard count >= 1 else {
-                    throw NSError(
-                        domain: "RemindersError",
-                        code: 2,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "Recurrence end count must be an integer of at least 1."
-                        ]
-                    )
-                }
-                end = EKRecurrenceEnd(occurrenceCount: count)
-            }
-        }
-
-        return EKRecurrenceRule(
-            recurrenceWith: frequency,
-            interval: interval,
-            daysOfTheWeek: daysOfTheWeek,
-            daysOfTheMonth: daysOfTheMonth,
-            monthsOfTheYear: monthsOfTheYear,
-            weeksOfTheYear: weeksOfTheYear,
-            daysOfTheYear: daysOfTheYear,
-            setPositions: setPositions,
-            end: end
-        )
     }
 
     /// The integer a JSON Schema "integer" accepts: an Int, or a double with
@@ -2534,100 +2180,6 @@ final class RemindersService: Service {
                 userInfo: [NSLocalizedDescriptionKey: "\(description) must be an integer."]
             )
         }
-    }
-
-    /// The nonzero integers of an array parameter, rejecting anything else.
-    /// EventKit silently ignores out-of-range recurrence values, so the
-    /// bounds the schema advertises are enforced here too.
-    private static func integers(
-        _ value: Value?,
-        named description: String,
-        in bounds: ClosedRange<Int>
-    ) throws -> [NSNumber]? {
-        let values = try Self.arrayValue(value, named: description)
-        guard let values else { return nil }
-        return try values.map { item in
-            let number = try Self.integerValue(item, description: "Recurrence \(description)")
-            guard number != 0, bounds.contains(number) else {
-                throw NSError(
-                    domain: "RemindersError",
-                    code: 2,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Recurrence \(description) takes nonzero integers from \(bounds.lowerBound) to \(bounds.upperBound); \(number) is not allowed."
-                    ]
-                )
-            }
-            return NSNumber(value: number)
-        }
-    }
-
-    /// The array a present recurrence parameter must carry: nil when the
-    /// parameter is absent, the values when it is an array, an error when it
-    /// is anything else.
-    private static func arrayValue(_ value: Value?, named description: String) throws -> [Value]? {
-        guard let value else { return nil }
-        guard case .array(let values) = value else {
-            throw NSError(
-                domain: "RemindersError",
-                code: 2,
-                userInfo: [
-                    NSLocalizedDescriptionKey: "Recurrence \(description) must be an array."
-                ]
-            )
-        }
-        return values
-    }
-
-    /// Maps a recurrence rule onto the shape accepted by the recurrence parameter.
-    /// The result round-trips back into a reminder unchanged
-    /// when the parameter can represent every value in the rule.
-    /// A value outside the parameter's vocabulary,
-    /// such as a month outside 1-12 or a weekday ordinal beyond ±5,
-    /// comes out as "unknown", which `recurrenceRule(from:)` rejects.
-    private static func value(for rule: EKRecurrenceRule) -> Value {
-        var fields: [String: Value] = [
-            "frequency": .string(rule.frequency.stringValue),
-            "interval": .int(rule.interval),
-        ]
-
-        if let end = rule.recurrenceEnd {
-            if let endDate = end.endDate {
-                fields["end"] = .object(["date": .string(iso8601String(endDate))])
-            } else if end.occurrenceCount > 0 {
-                fields["end"] = .object(["count": .int(end.occurrenceCount)])
-            }
-        }
-
-        if let daysOfTheWeek = rule.daysOfTheWeek, !daysOfTheWeek.isEmpty {
-            fields["daysOfTheWeek"] = .array(
-                daysOfTheWeek.map { .string($0.namedValue) }
-            )
-        }
-        if let daysOfTheMonth = rule.daysOfTheMonth, !daysOfTheMonth.isEmpty {
-            fields["daysOfTheMonth"] = .array(daysOfTheMonth.map { .int($0.intValue) })
-        }
-        if let monthsOfTheYear = rule.monthsOfTheYear, !monthsOfTheYear.isEmpty {
-            fields["monthsOfTheYear"] = .array(
-                monthsOfTheYear.map { month in
-                    // Rules synced from foreign calendars can carry values
-                    // outside 1-12; degrade instead of trapping the service.
-                    guard (1 ... 12).contains(month.intValue) else { return .string("unknown") }
-                    return .string(monthNames[month.intValue - 1])
-                }
-            )
-        }
-        if let weeksOfTheYear = rule.weeksOfTheYear, !weeksOfTheYear.isEmpty {
-            fields["weeksOfTheYear"] = .array(weeksOfTheYear.map { .int($0.intValue) })
-        }
-        if let daysOfTheYear = rule.daysOfTheYear, !daysOfTheYear.isEmpty {
-            fields["daysOfTheYear"] = .array(daysOfTheYear.map { .int($0.intValue) })
-        }
-        if let setPositions = rule.setPositions, !setPositions.isEmpty {
-            fields["setPositions"] = .array(setPositions.map { .int($0.intValue) })
-        }
-
-        return .object(fields)
     }
 
     /// A bare ISO 8601 string, as the reminders tools accept: the ontology

@@ -107,7 +107,7 @@ extension EKRecurrenceDayOfWeek {
         }
     }
 
-    /// The day as the reminders tools emit it: a bare name when it repeats
+    /// The day as the recurrence parameters emit it: a bare name when it repeats
     /// every week, an ordinal-prefixed name ("second tuesday") when it is
     /// one weekday of the month, symmetric with `day(named:)`. A week
     /// number outside this vocabulary emits "unknown", matching the other
@@ -138,7 +138,7 @@ extension EKRecurrenceDayOfWeek {
     }
 
     /// The day matching an English day name, as accepted and emitted by the
-    /// reminders tools: "tuesday" for every week, "second tuesday" or
+    /// recurrence parameters: "tuesday" for every week, "second tuesday" or
     /// "second-to-last friday" for one weekday of the month.
     static func day(named name: String) -> EKRecurrenceDayOfWeek? {
         let words = name.lowercased().split(separator: " ").map(String.init)
