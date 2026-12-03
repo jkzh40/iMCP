@@ -91,6 +91,16 @@
 		D1E000000000000000000020 /* NotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E000000000000000000010 /* NotesTests.swift */; };
 		D1E000000000000000000021 /* ../../App/Services/NotesQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E000000000000000000011 /* ../../App/Services/NotesQuery.swift */; };
 		D1E000000000000000000030 /* TopoText in Frameworks */ = {isa = PBXBuildFile; productRef = D1E000000000000000000040 /* TopoText */; };
+		C11000000000000000000012 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = C11000000000000000000011 /* ArgumentParser */; };
+		C11000000000000000000014 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = C11000000000000000000013 /* MCP */; };
+		C11000000000000000000016 /* Logging in Frameworks */ = {isa = PBXBuildFile; productRef = C11000000000000000000015 /* Logging */; };
+		C11000000000000000000017 /* LocalSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC5A1E70000000000000001 /* LocalSocket.swift */; };
+		C11000000000000000000018 /* SocketTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC5A1E70000000000000006 /* SocketTransport.swift */; };
+		C11000000000000000000019 /* imcp in Copy Command-Line Tool */ = {isa = PBXBuildFile; fileRef = C11000000000000000000001 /* imcp */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		C11000000000000000000021 /* ../../Command/ToolArguments.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000020 /* ../../Command/ToolArguments.swift */; };
+		C11000000000000000000023 /* ../../Command/ToolOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000022 /* ../../Command/ToolOutput.swift */; };
+		C11000000000000000000025 /* ToolArgumentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000024 /* ToolArgumentsTests.swift */; };
+		C11000000000000000000027 /* ToolOutputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11000000000000000000026 /* ToolOutputTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -113,6 +123,17 @@
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 1;
+		};
+		C11000000000000000000030 /* Copy Command-Line Tool */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
+			files = (
+				C11000000000000000000019 /* imcp in Copy Command-Line Tool */,
+			);
+			name = "Copy Command-Line Tool";
+			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
@@ -176,6 +197,11 @@
 		B13600000000000000000040 /* ../../Shared/Models/OutboundConfirmation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../Shared/Models/OutboundConfirmation.swift; sourceTree = "<group>"; };
 		D1E000000000000000000010 /* NotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesTests.swift; sourceTree = "<group>"; };
 		D1E000000000000000000011 /* ../../App/Services/NotesQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/NotesQuery.swift; sourceTree = "<group>"; };
+		C11000000000000000000001 /* imcp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = imcp; sourceTree = BUILT_PRODUCTS_DIR; };
+		C11000000000000000000020 /* ../../Command/ToolArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../Command/ToolArguments.swift; sourceTree = "<group>"; };
+		C11000000000000000000022 /* ../../Command/ToolOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../Command/ToolOutput.swift; sourceTree = "<group>"; };
+		C11000000000000000000024 /* ToolArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolArgumentsTests.swift; sourceTree = "<group>"; };
+		C11000000000000000000026 /* ToolOutputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolOutputTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -220,6 +246,11 @@
 		F8F44EB72D5908D00075D79C /* CLI */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = CLI;
+			sourceTree = "<group>";
+		};
+		C11000000000000000000002 /* Command */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Command;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -278,6 +309,16 @@
 				F825BDBF2D9AD00E0063ADD7 /* ServiceLifecycle in Frameworks */,
 				F8CE997B2D591CF200C61CA2 /* MCP in Frameworks */,
 				F825BDC12D9AD00E0063ADD7 /* UnixSignals in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C11000000000000000000012 /* ArgumentParser in Frameworks */,
+				C11000000000000000000014 /* MCP in Frameworks */,
+				C11000000000000000000016 /* Logging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -349,6 +390,10 @@
 				5EC5A1E7000000000000000C /* ClientCredentialsTests.swift */,
 				5EC5A1E7000000000000000E /* ConnectionApprovals.swift */,
 				5EC5A1E70000000000000010 /* ConnectionApprovalsTests.swift */,
+				C11000000000000000000020 /* ../../Command/ToolArguments.swift */,
+				C11000000000000000000022 /* ../../Command/ToolOutput.swift */,
+				C11000000000000000000024 /* ToolArgumentsTests.swift */,
+				C11000000000000000000026 /* ToolOutputTests.swift */,
 			);
 			path = "imcp-serverTests";
 			sourceTree = "<group>";
@@ -376,6 +421,7 @@
 				A10000000000000000000002 /* Helper */,
 				A20000000000000000000001 /* Shared */,
 				F8F44EB72D5908D00075D79C /* CLI */,
+				C11000000000000000000002 /* Command */,
 				F8F44E6E2D59038D0075D79C /* Products */,
 				13058B0C8A894B6DB0A7D2A8 /* Frameworks */,
 				04ABF9BC0B3C420EBACC3053 /* Tests */,
@@ -388,6 +434,7 @@
 				F8F44E6D2D59038D0075D79C /* iMCP.app */,
 				A10000000000000000000001 /* iMCP Helper.app */,
 				F8F44EB62D5908D00075D79C /* imcp-server */,
+				C11000000000000000000001 /* imcp */,
 				6A5CFBBEC66BC8CDA9D65496 /* imcp-serverTests.xctest */,
 			);
 			name = Products;
@@ -458,6 +505,7 @@
 				F8F44E6A2D59038D0075D79C /* Frameworks */,
 				F8F44E6B2D59038D0075D79C /* Resources */,
 				F84900952D63C74F0044AA81 /* Copy Executables */,
+				C11000000000000000000030 /* Copy Command-Line Tool */,
 				A20000000000000000000035 /* Build and Embed Home Helper */,
 			);
 			buildRules = (
@@ -512,6 +560,30 @@
 			productReference = F8F44EB62D5908D00075D79C /* imcp-server */;
 			productType = "com.apple.product-type.tool";
 		};
+		C11000000000000000000003 /* imcp-cli */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C11000000000000000000004 /* Build configuration list for PBXNativeTarget "imcp-cli" */;
+			buildPhases = (
+				C11000000000000000000005 /* Sources */,
+				C11000000000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C11000000000000000000002 /* Command */,
+			);
+			name = "imcp-cli";
+			packageProductDependencies = (
+				C11000000000000000000011 /* ArgumentParser */,
+				C11000000000000000000013 /* MCP */,
+				C11000000000000000000015 /* Logging */,
+			);
+			productName = imcp;
+			productReference = C11000000000000000000001 /* imcp */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -542,6 +614,9 @@
 					F8F44EB52D5908D00075D79C = {
 						CreatedOnToolsVersion = 16.2;
 					};
+					C11000000000000000000003 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = F8F44E682D59038D0075D79C /* Build configuration list for PBXProject "iMCP" */;
@@ -563,6 +638,7 @@
 				F825BDBD2D9AD00E0063ADD7 /* XCRemoteSwiftPackageReference "swift-service-lifecycle" */,
 				F8D7C3182DCBD32100A4775F /* XCRemoteSwiftPackageReference "swift-sdk" */,
 				F8D8C48C2DCE0E6800369E5C /* XCRemoteSwiftPackageReference "JSONSchema" */,
+				C11000000000000000000010 /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F8F44E6E2D59038D0075D79C /* Products */;
@@ -572,6 +648,7 @@
 				A10000000000000000000003 /* iMCP Helper */,
 				F8F44E6C2D59038D0075D79C /* iMCP */,
 				F8F44EB52D5908D00075D79C /* imcp-server */,
+				C11000000000000000000003 /* imcp-cli */,
 				8F6A71ADC0CC6BD168A9167D /* imcp-serverTests */,
 			);
 		};
@@ -685,6 +762,10 @@
 				5EC5A1E7000000000000000D /* ClientCredentialsTests.swift in Sources */,
 				5EC5A1E7000000000000000F /* ConnectionApprovals.swift in Sources */,
 				5EC5A1E70000000000000011 /* ConnectionApprovalsTests.swift in Sources */,
+				C11000000000000000000021 /* ../../Command/ToolArguments.swift in Sources */,
+				C11000000000000000000023 /* ../../Command/ToolOutput.swift in Sources */,
+				C11000000000000000000025 /* ToolArgumentsTests.swift in Sources */,
+				C11000000000000000000027 /* ToolOutputTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -700,6 +781,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C11000000000000000000017 /* LocalSocket.swift in Sources */,
+				C11000000000000000000018 /* SocketTransport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1097,6 +1187,38 @@
 			};
 			name = Release;
 		};
+		C11000000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jkzh40.imcp;
+				PRODUCT_MODULE_NAME = IMCPCommand;
+				PRODUCT_NAME = imcp;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		C11000000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jkzh40.imcp;
+				PRODUCT_MODULE_NAME = IMCPCommand;
+				PRODUCT_NAME = imcp;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1141,6 +1263,15 @@
 			buildConfigurations = (
 				F8F44EBB2D5908D00075D79C /* Debug */,
 				F8F44EBC2D5908D00075D79C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C11000000000000000000004 /* Build configuration list for PBXNativeTarget "imcp-cli" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C11000000000000000000008 /* Debug */,
+				C11000000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1218,6 +1349,14 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 0.1.1;
+			};
+		};
+		C11000000000000000000010 /* XCRemoteSwiftPackageReference "swift-argument-parser" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-argument-parser";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.5.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -1331,6 +1470,21 @@
 			productName = Envelope;
 		};
 		AB0055000000000000000002 /* TSRP */ = {isa = XCSwiftPackageProductDependency; package = AB0055000000000000000003 /* XCRemoteSwiftPackageReference "TSRP" */; productName = TSRP; };
+		C11000000000000000000011 /* ArgumentParser */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C11000000000000000000010 /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
+			productName = ArgumentParser;
+		};
+		C11000000000000000000013 /* MCP */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F8D7C3182DCBD32100A4775F /* XCRemoteSwiftPackageReference "swift-sdk" */;
+			productName = MCP;
+		};
+		C11000000000000000000015 /* Logging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F88358352D64A085000317CD /* XCRemoteSwiftPackageReference "swift-log" */;
+			productName = Logging;
+		};
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = F8F44E652D59038D0075D79C /* Project object */;

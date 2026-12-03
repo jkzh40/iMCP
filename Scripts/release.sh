@@ -45,7 +45,7 @@ archive() {
     -archivePath "${ARCHIVE_PATH}" -allowProvisioningUpdates archive
 }
 
-# Export re-signs the app and the nested imcp-server with Developer ID,
+# Export re-signs the app, the nested imcp-server, and imcp with Developer ID,
 # and automatic signing creates the Developer ID profile that WeatherKit needs.
 export_app() {
   local team options
@@ -75,7 +75,7 @@ EOF
 check_signature() {
   local team="$1" code
   codesign --verify --deep --strict "${APP_BUNDLE}"
-  for code in "${APP_BUNDLE}" "${APP_BUNDLE}/Contents/MacOS/imcp-server"; do
+  for code in "${APP_BUNDLE}" "${APP_BUNDLE}/Contents/MacOS/imcp-server" "${APP_BUNDLE}/Contents/Helpers/imcp"; do
     local details
     details="$(codesign -dvv "${code}" 2>&1)"
     if ! grep -q "^Authority=Developer ID Application: .*(${team})$" <<< "${details}" \
