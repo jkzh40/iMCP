@@ -879,7 +879,7 @@ actor MCPConnectionManager {
     }
 }
 
-/// Listens for `imcp-server` connections on the app's Unix domain socket.
+/// Listens for `imcp-server` and `imcp` connections on the app's Unix domain socket.
 final class LocalSocketListener: @unchecked Sendable {
     let path: String
     private let source: DispatchSourceRead
@@ -1226,7 +1226,7 @@ actor ServerNetworkManager {
         return true
     }
 
-    /// Checks that `imcp-server` is on the other end of `descriptor`, then reads its hello.
+    /// Checks that `imcp-server` or `imcp` is on the other end of `descriptor`, then reads its hello.
     ///
     /// Both steps block, so they run off the actor.
     private nonisolated static func admit(_ descriptor: Int32) async throws -> LocalSocketHello {

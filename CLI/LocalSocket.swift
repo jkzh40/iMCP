@@ -2,10 +2,10 @@ import Darwin
 import Foundation
 import Security
 
-/// The Unix domain socket that connects `imcp-server` to the iMCP app.
+/// The Unix domain socket that connects `imcp-server` and `imcp` to the iMCP app.
 ///
 /// The app listens on a socket in the user's caches directory,
-/// and `imcp-server` derives the same path from the app's bundle identifier.
+/// and each client derives the same path from the app's bundle identifier.
 /// Before either side sends anything,
 /// it reads the peer's audit token from the socket
 /// and checks the peer's code signature against ``CodeRequirement``.
@@ -62,7 +62,7 @@ enum LocalSocket {
         return NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
     }
 
-    /// Returns the path where the app listens and `imcp-server` connects.
+    /// Returns the path where the app listens and its clients connect.
     static func path(
         homeDirectory: String = userHomeDirectory,
         appBundleIdentifier: String = appBundleIdentifier
@@ -484,7 +484,7 @@ enum LocalSocket {
     }
 }
 
-/// The first line that `imcp-server` sends after it verifies the app,
+/// The first line that a client sends after it verifies the app,
 /// before any MCP messages.
 struct LocalSocketHello: Codable, Equatable {
     /// The longest hello the app reads, excluding the newline.
@@ -536,20 +536,24 @@ struct LocalSocketHello: Codable, Equatable {
     }
 }
 
-/// The code-signing requirements that `imcp-server` and the iMCP app check in each other.
+/// The code-signing requirements that the iMCP app and its clients, `imcp-server` and `imcp`,
+/// check in each other.
 ///
 /// The requirements pin the signing identifier and the team.
 /// An identifier alone isn't enough:
-/// anyone can sign a binary with the identifier `imcp-server`.
+/// anyone can sign a binary with the identifier `imcp-server` or `imcp`.
 enum CodeRequirement {
-    /// The team that signs iMCP and `imcp-server`.
+    /// The team that signs iMCP, `imcp-server`, and `imcp`.
     static let teamIdentifier = "ZAVJ65P2T8"
 
+    // Xcode signs a command-line tool with its product name,
+    // not its `PRODUCT_BUNDLE_IDENTIFIER`.
+
     /// The signing identifier of `imcp-server`.
-    ///
-    /// Xcode signs a command-line tool with its product name,
-    /// not its `PRODUCT_BUNDLE_IDENTIFIER`.
     static let serverSigningIdentifier = "imcp-server"
+
+    /// The signing identifier of the `imcp` command-line tool.
+    static let commandSigningIdentifier = "imcp"
 
     /// The signing identifier of the iMCP app.
     static let appSigningIdentifier = LocalSocket.appBundleIdentifier
@@ -571,19 +575,21 @@ enum CodeRequirement {
     }
 
     /// Returns a requirement for code that Apple issued to the iMCP team
-    /// with the signing identifier `identifier`.
+    /// with one of the signing identifiers in `identifiers`.
     ///
     /// The leaf certificate's organizational unit is the team identifier
     /// for both Developer ID and Apple Development certificates.
-    static func signed(identifier: String, team: String = teamIdentifier) -> String {
-        #"anchor apple generic and identifier "\#(identifier)" and certificate leaf[subject.OU] = "\#(team)""#
+    static func signed(identifiers: [String], team: String = teamIdentifier) -> String {
+        let clauses = identifiers.map { #"identifier "\#($0)""# }
+        let identifier = clauses.count == 1 ? clauses[0] : "(\(clauses.joined(separator: " or ")))"
+        return #"anchor apple generic and \#(identifier) and certificate leaf[subject.OU] = "\#(team)""#
     }
 
     /// The requirement for the process that connects to the app.
-    static let client = signed(identifier: serverSigningIdentifier)
+    static let client = signed(identifiers: [serverSigningIdentifier, commandSigningIdentifier])
 
     /// The requirement for the process that listens on the socket.
-    static let server = signed(identifier: appSigningIdentifier)
+    static let server = signed(identifiers: [appSigningIdentifier])
 
     /// Parses `requirement` and throws if it isn't valid requirement language.
     static func compile(_ requirement: String) throws -> SecRequirement {

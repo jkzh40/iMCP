@@ -48,7 +48,7 @@ final class LocalSocketTests: XCTestCase {
     func testRequirementsPinTeamAndIdentifier() {
         XCTAssertEqual(
             CodeRequirement.client,
-            #"anchor apple generic and identifier "imcp-server" and certificate leaf[subject.OU] = "ZAVJ65P2T8""#
+            #"anchor apple generic and (identifier "imcp-server" or identifier "imcp") and certificate leaf[subject.OU] = "ZAVJ65P2T8""#
         )
         XCTAssertEqual(
             CodeRequirement.server,

@@ -5,13 +5,14 @@ import Security
 
 /// A secret that iMCP issues to one MCP client.
 ///
-/// A client presents its credential through `imcp-server`,
+/// An MCP client presents its credential through `imcp-server`,
 /// which reads it from the ``environmentVariable`` environment variable
 /// in the client's MCP server settings.
+/// The `imcp` command-line tool reads it from that variable or from the Keychain.
 /// iMCP stores only the credential's ``identifier(for:)``,
 /// a SHA-256 hash, so the credential itself can't be read back from iMCP.
 enum ClientCredential {
-    /// The environment variable that `imcp-server` reads the credential from.
+    /// The environment variable that `imcp-server` and `imcp` read the credential from.
     static let environmentVariable = LocalSocketHello.credentialEnvironmentVariable
 
     static let prefix = "imcp_"
