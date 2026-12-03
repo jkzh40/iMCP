@@ -317,6 +317,10 @@ Fork change: add an `OutboundConfirmation.ask` presenter that elicits from the r
 client, accepts only an explicit "accept", and falls back to the window when the client
 lacks the capability or does not answer. Carry the connection with each confirmation request.
 
+Phase 3 added the seam: the server binds a `ToolCallContext` (client name and confirmer) around
+each tool call, and `mail_send` asks `ToolCallContext.current.confirmer`. Today every connection
+gets `MacOutboundConfirmer`. Phase 5 gives each connection its own confirmer.
+
 ## CLI and TUI
 
 The app already serves tools as MCP, so a CLI/TUI is another MCP client.
@@ -562,6 +566,7 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 3. **Public-API gaps, low risk.** Extract the RRULE parser from `Reminders.swift` into a shared
    type, then add Calendar recurrence and calendar CRUD with Calendar tests (delete per D15).
    Contacts delete and groups, Music playlist edit, Mail send (D14).
+   Landed on 2026-12-02 (`6c9a723`..`fd096d7`, see [Phase 3 status](#phase-3-status)).
 4. **Messages.** First verify that `openclaw/imsg` exports `IMsgCore` as a library product that
    links into an app, and prototype helper injection on macOS 26.5 (library validation and
    `imagent` checks are the main technical risk). Then link `IMsgCore`, replace Madrid reads,
@@ -608,6 +613,58 @@ Open:
 4. Gatekeeper is disabled on this Mac (`spctl` reports `override=security disabled`),
    so `spctl` here can't confirm notarization. Check the notarized build on `m1`.
 5. Deferred: deploy to `m1` ([m1 setup](#m1-setup)), including the SSH socket test.
+
+## Phase 3 status
+
+Landed on 2026-12-02 and checked on this Mac with Xcode 27.2:
+
+- `swift format lint --strict --recursive .` passes.
+- `imcp-serverTests`: 330 passed, 1 skipped, 0 failed.
+- The signed Debug build succeeds. Live checks ran through `imcp call` against the Debug app.
+
+Changes:
+
+1. `Recurrence` (`App/Services/Recurrence.swift`) owns the recurrence schema, the spec-string and
+   object parsers, and the rule encoder. Reminders and Calendar share it.
+   `CalendarColor` owns the color vocabulary of reminder lists and event calendars.
+2. Calendar: `events_create` and `events_update` take `recurrence`, and event output includes it.
+   Changing how a recurring event repeats needs `span: futureEvents`, which splits the series at
+   the occurrence. `calendars_create`, `calendars_update`, and `calendars_delete` (D15) manage
+   event calendars. `calendars_list` returns identifiers and `colorHex`.
+   `Tests/imcp-serverTests/CalendarTests.swift` is the first Calendar test file.
+3. Contacts: `contacts_delete`, `contacts_groups_list`, `_create`, `_rename`, `_delete`,
+   `_add_members`, `_remove_members`, and a `group` filter on `contacts_list`.
+   On macOS 26.5, `CNSaveRequest.removeMember(_:from:)` saves without an error and leaves the member
+   in the group (also reported for 14.6 and 15.1 in Apple forum thread 769120).
+   Removal goes through Contacts scripting and reads membership back, so it needs Automation
+   permission for Contacts.
+4. Music: `music_library_search`, `music_playlists_create`, `_rename`, `_delete`,
+   `music_playlist_add_tracks`, `_remove_tracks`. Only playlists that the person made change.
+5. Mail: `mail_send` (D14) sends plain text through Mail after the confirmation window approves it.
+   It refuses a draft whose recipient list or subject the window can't show in full, and it
+   refuses to send outside a tool call. The Mail service's "Allow writes" setting keeps its
+   existing default (on), because `mail_compose` was already a write.
+
+Live checks:
+
+- Reminders recurrence (string, object, clear, unknown key) behaved as before the extraction.
+- Calendar, in a scratch iCloud calendar: create, update, and delete the calendar; create a weekly
+  series; refuse a `thisEvent` repetition change; split the series with `futureEvents`; clear the
+  rule; turn a single event into a monthly series with a count; refuse a reminder list's identifier
+  in `calendars_delete`.
+- Contacts, in iCloud: create, rename, and delete a group; add and remove a scratch contact;
+  `contacts_list` by group; delete the contact.
+- Music: create, rename, and delete a playlist; refuse the system Library playlist and an unknown
+  track ID. The library on this Mac has no tracks, so adding and removing real tracks is unverified.
+- Mail: not sent live. This Mac's only Mail account is the employer Exchange account.
+  Unit tests cover approval, decline, timeout, busy, a missing tool call, and invalid drafts.
+
+Open:
+
+1. Live-test `mail_send` on `m1` with a personal account, approving the window there.
+2. Live-test adding and removing tracks in a library that has tracks.
+3. `calendars_create` uses the default calendar's account unless `source` is given. On this Mac the
+   default is iCloud. On a Mac whose default calendar is an employer account, pass `source`.
 
 ## Alternatives considered
 
