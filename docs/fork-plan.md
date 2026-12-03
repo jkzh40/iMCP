@@ -30,6 +30,8 @@ Run it persistently on `m1`.
 | D11 | Weather ships in Phase 1 in every configuration, with the WeatherKit entitlement and a provisioning profile from `ZAVJ65P2T8`. Home keeps upstream's split: Debug embeds the HomeKit helper, and Release omits it because upstream states that Developer ID builds can't carry the HomeKit entitlement. `Scripts/install-helper.sh` builds the helper for registered Macs. | Decided |
 | D12 | Code hygiene outranks merge isolation. Edit, split, or replace upstream files when that gives the cleaner design. Do not add parallel files or wrappers only to avoid upstream conflicts. | Decided |
 | D13 | Bundle identifier prefix `com.jkzh40`. App `com.jkzh40.iMCP`, proxy `com.jkzh40.imcp-server`, tests `com.jkzh40.iMCP.imcp-serverTests`, Home helper `com.jkzh40.iMCP.Helper`. The proxy's signing identifier stays `imcp-server`. | Decided |
+| D14 | Mail send ships in Phase 3, before confirmation forwarding. Every send shows iMCP's outbound confirmation window on the Mac that runs iMCP, with no "always allow" (D4). Phase 5 adds remote approval. | Decided |
+| D15 | Deleting a calendar works like `reminders_lists_delete`: it takes the calendar's identifier and needs the Calendar service's "Allow writes" setting, with no extra confirmation argument. | Decided |
 
 ## Open decisions
 
@@ -37,7 +39,7 @@ None.
 
 Resolved: signing team and paid membership (D7), sandbox model (D8), Messages bridge ownership (D9),
 CLI shape (D10), Weather and Home scope (D11), upstream merge policy (D12),
-bundle identifiers (D13).
+bundle identifiers (D13), Mail send timing (D14), calendar delete (D15).
 
 ## Background research
 
@@ -558,8 +560,8 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
    then add `tools`, `call`, and `tui`. Landed on 2026-12-02 except `tui`
    (see [CLI and TUI](#cli-and-tui)).
 3. **Public-API gaps, low risk.** Extract the RRULE parser from `Reminders.swift` into a shared
-   type, then add Calendar recurrence and calendar CRUD with Calendar tests.
-   Contacts delete and groups, Music playlist edit, Mail send.
+   type, then add Calendar recurrence and calendar CRUD with Calendar tests (delete per D15).
+   Contacts delete and groups, Music playlist edit, Mail send (D14).
 4. **Messages.** First verify that `openclaw/imsg` exports `IMsgCore` as a library product that
    links into an app, and prototype helper injection on macOS 26.5 (library validation and
    `imagent` checks are the main technical risk). Then link `IMsgCore`, replace Madrid reads,
