@@ -138,6 +138,8 @@ Then follow the instructions for your AI app:
 - [ChatGPT desktop app](#connect-to-the-chatgpt-desktop-app)
 - [Claude Code, llama.cpp, and other clients](#connect-to-other-clients)
 
+To call the same tools from a terminal, see [Use iMCP from the command line](#use-imcp-from-the-command-line).
+
 ### Build and open the app
 
 iMCP requires macOS 15.1 or later and Xcode signed in to team `ZAVJ65P2T8`.
@@ -622,11 +624,59 @@ then open the web UI at <http://localhost:9931>.
 > from "llama.cpp" in that time,
 > no iMCP tools appear until you restart the server.
 
+### Use iMCP from the command line
+
+iMCP bundles a command-line tool, `imcp`, at `iMCP.app/Contents/Helpers/imcp`.
+Link it onto your `PATH`:
+
+```console
+ln -s /Applications/iMCP.app/Contents/Helpers/imcp ~/.local/bin/imcp
+```
+
+`imcp` lists and calls the tools of the services that you turned on.
+It reads each tool's parameters from the tool's schema,
+so new tools need no changes to `imcp`.
+
+```console
+imcp tools                                  # list tools
+imcp tools reminders_search                 # describe one tool
+imcp call reminders_search query=milk limit=5
+imcp call reminders_lists --json | jq '.[].title'
+imcp call maps_generate latitude=37.33 longitude=-122.01 \
+  latitudeDelta=0.05 longitudeDelta=0.05 --output map.png
+```
+
+Pass each parameter as `name=value`.
+`imcp` converts the value to the type in the tool's schema.
+Repeat `name=value` to add elements to an array.
+Use `name:=json` to pass JSON as is,
+or `--input file.json` (`-` for standard input) to pass a JSON object.
+
+By default, `imcp` prints results as an indented outline.
+With `--json`, it prints the tool's JSON instead.
+Errors go to standard error.
+`imcp` exits with status 1 when the tool or the connection fails
+and with status 64 for an unknown tool or invalid parameters.
+
+Each command is one connection, so iMCP asks you to approve it.
+To stop the dialogs, select "Always trust this client" when you approve `imcp`.
+iMCP then shows a credential.
+Copy it, and store it in your login keychain:
+
+```console
+pbpaste | imcp credential set
+```
+
+`imcp credential status` shows which credential `imcp` uses,
+and `imcp credential remove` deletes it.
+The `IMCP_CLIENT_CREDENTIAL` environment variable overrides the stored credential.
+With a credential, iMCP shows a notification for each connection instead of a dialog.
+
 ## Technical Details
 
 ### App & CLI
 
-iMCP is a macOS app that bundles a command-line executable, `imcp-server`.
+iMCP is a macOS app that bundles two command-line executables, `imcp-server` and `imcp`.
 
 - [`iMCP.app`](/App/) provides UI for configuring services and — most importantly —
   a means of interacting with macOS system permissions,
@@ -634,6 +684,10 @@ iMCP is a macOS app that bundles a command-line executable, `imcp-server`.
 - [`imcp-server`](/CLI/) provides an MCP server that
   uses standard input/output for communication
   ([stdio transport][mcp-transports]).
+- [`imcp`](/Command/) is an MCP client for people at a terminal.
+  It's in `Contents/Helpers`:
+  in `Contents/MacOS`, its name would collide with the app's executable, `iMCP`,
+  on a case-insensitive file system.
 
 The app and CLI communicate over a Unix domain socket
 in the user's caches directory, at
@@ -647,7 +701,7 @@ and checks the other's code signature.
 The CLI accepts only an app signed by team `ZAVJ65P2T8`
 with the identifier `com.jkzh40.iMCP`,
 and the app accepts only a CLI signed by the same team
-with the identifier `imcp-server`.
+with the identifier `imcp-server` or `imcp`.
 Requests from MCP clients are read by the CLI from `stdin`
 and relayed to the app;
 responses from the app are received by the CLI and written to `stdout`.

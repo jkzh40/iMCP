@@ -350,9 +350,11 @@ Tradeoffs between options 2 and 3:
 
 Decision (D10): separate binary. Consequences:
 
-1. Extract the client side of `CLI/LocalSocket.swift` (socket discovery, app signature check,
-   hello, credential) into a local SwiftPM package that both `imcp-server` and the new binary link.
-   Do not duplicate it.
+1. Share the client side of `CLI/LocalSocket.swift` (socket discovery, app signature check,
+   hello, credential) between `imcp-server` and the new binary. Do not duplicate it.
+   Implemented by compiling `CLI/LocalSocket.swift` and `App/Controllers/SocketTransport.swift`
+   into the new target, the way the app and the tests already share them. A local SwiftPM package
+   would need `public` on every shared member, and the app's server side uses the same file.
 2. Extend `CodeRequirement.client` with a second `signed(identifier:)` clause for the
    new binary. Keep the team pin. Add a test that both identifiers pass and an unknown one fails.
 3. Add an Xcode target for the binary, signed by the same team. Install it with the app
@@ -361,6 +363,22 @@ Decision (D10): separate binary. Consequences:
 Generate commands from `tools/list` schemas so new tools need no CLI changes.
 Read credentials from the Keychain and pass `IMCP_CLIENT_CREDENTIAL`.
 Keep a TUI or session process on one connection to avoid repeated notifications.
+
+Implemented in Phase 2 (2026-12-02), in [`Command/`](../Command/):
+
+- Target `imcp-cli`, product and signing identifier `imcp`, embedded at
+  `iMCP.app/Contents/Helpers/imcp`. The target can't be named `imcp`, and the tool can't live in
+  `Contents/MacOS`: on a case-insensitive file system, both names collide with the app's
+  (`iMCP.build`, `Contents/MacOS/iMCP`).
+- Dependency: `swift-argument-parser`. The TUI library decision is deferred.
+- `imcp tools [name]`, `imcp call <tool> name=value name:=json --input --output --json`,
+  `imcp credential set|remove|status`.
+- Output: an indented outline by default, the tool's own JSON with `--json`, errors on standard
+  error, exit status 1 for tool and connection failures and 64 for usage errors. This follows
+  `gh` and `kubectl`: readable by default, an explicit flag for scripts.
+- The credential lives in the login keychain (service `com.jkzh40.imcp`).
+  A command-line tool has no provisioning profile, so it can't use the data protection keychain.
+- Not yet built: `imcp tui` and a session process that keeps one connection.
 
 The code-signing check proves the peer process is unmodified signed code.
 It does not restrict which user process drives the client.
@@ -536,8 +554,9 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 
    Deploy this build to `m1` early (see [m1 setup](#m1-setup)) to confirm that the notarized
    build runs there and keeps its grants across a rebuild.
-2. **CLI.** Separate binary (D10): extract the shared client module, extend the signing
-   requirement, then add `tools`, `call`, and `tui`.
+2. **CLI.** Separate binary (D10): share the client code, extend the signing requirement,
+   then add `tools`, `call`, and `tui`. Landed on 2026-12-02 except `tui`
+   (see [CLI and TUI](#cli-and-tui)).
 3. **Public-API gaps, low risk.** Extract the RRULE parser from `Reminders.swift` into a shared
    type, then add Calendar recurrence and calendar CRUD with Calendar tests.
    Contacts delete and groups, Music playlist edit, Mail send.
