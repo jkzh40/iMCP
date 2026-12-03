@@ -540,8 +540,7 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 
 1. **Fork setup.** Each step is one change ([Signing](#signing) lists the details).
    Steps 1–6 and the step 7 export landed on 2026-11-30 (`f0af923`..`01dab81`).
-   Open: notarization credentials and the WeatherKit token failure
-   (see [Phase 1 status](#phase-1-status)). The early `m1` deploy is deferred (2026-11-30):
+   Open: notarization credentials (see [Phase 1 status](#phase-1-status)). The early `m1` deploy is deferred (2026-11-30):
    development iterates on this Mac first.
    1. Signing settings and `CodeRequirement.teamIdentifier`.
    2. Bundle identifiers (D13).
@@ -590,10 +589,11 @@ Checked on this Mac on 2026-11-30 with Xcode 27.2:
 
 Open:
 
-1. `weather_current` fails: "WeatherKit could not generate an authentication token for
-   com.jkzh40.iMCP". Check that the App ID `com.jkzh40.iMCP` has WeatherKit enabled under
-   both Capabilities and App Services in Certificates, Identifiers & Profiles. Apple notes
-   that the service can take some time to start after it is first enabled.
+1. Resolved on 2026-12-02: `weather_current` failed with "WeatherKit could not generate an
+   authentication token". The token endpoint returned HTTP 401 because the App ID
+   `com.jkzh40.iMCP` had WeatherKit under Capabilities only. Xcode's automatic signing doesn't
+   enable the App Services entry. After enabling WeatherKit under App Services, all four
+   Weather tools returned data within minutes, with no profile change needed.
 2. Notarization needs a `notarytool` keychain profile:
    `xcrun notarytool store-credentials <name>` with an app-specific password or an
    App Store Connect API key. Then run `KEYCHAIN_PROFILE=<name> Scripts/release.sh notarize`.
