@@ -522,8 +522,9 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 
 1. **Fork setup.** Each step is one change ([Signing](#signing) lists the details).
    Steps 1–6 and the step 7 export landed on 2026-11-30 (`f0af923`..`01dab81`).
-   Open: notarization credentials, the WeatherKit token failure, and the `m1` deploy
-   (see [Phase 1 status](#phase-1-status)).
+   Open: notarization credentials and the WeatherKit token failure
+   (see [Phase 1 status](#phase-1-status)). The early `m1` deploy is deferred (2026-11-30):
+   development iterates on this Mac first.
    1. Signing settings and `CodeRequirement.teamIdentifier`.
    2. Bundle identifiers (D13).
    3. App Sandbox off, single unsandboxed socket path, entitlements rewrite.
@@ -581,7 +582,7 @@ Open:
    already read Notes and Messages. Why it could isn't verified.
 4. Gatekeeper is disabled on this Mac (`spctl` reports `override=security disabled`),
    so `spctl` here can't confirm notarization. Check the notarized build on `m1`.
-5. Deploy to `m1` ([m1 setup](#m1-setup)), including the SSH socket test.
+5. Deferred: deploy to `m1` ([m1 setup](#m1-setup)), including the SSH socket test.
 
 ## Alternatives considered
 
