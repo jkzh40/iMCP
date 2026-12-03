@@ -31,7 +31,7 @@ See [docs/fork-plan.md](docs/fork-plan.md) for what differs and why.
       <img src="Assets/contacts.svg" width="48" height="48" alt="" role="presentation"/>
     </th>
     <td><strong>Contacts</strong></td>
-    <td>Access contact information about yourself and search your contacts by name, phone number, or email address.</td>
+    <td>Access contact information about yourself, search, create, update, and delete contacts, and manage contact groups and their members. Removing group members needs Automation permission for Contacts.</td>
   </tr>
   <tr>
     <th width="48">

@@ -111,7 +111,7 @@ enum ServiceRegistry {
             ),
             ServiceConfig(
                 name: "Contacts",
-                summary: "Look up your own contact card, and search, create, and update contacts.",
+                summary: "Look up your own contact card, manage contacts, and manage contact groups.",
                 iconName: "person.crop.square.filled.and.at.rectangle.fill",
                 color: .brown,
                 service: ContactsService.shared,

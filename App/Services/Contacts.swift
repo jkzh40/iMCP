@@ -78,12 +78,14 @@ private let contactProperties: OrderedDictionary<String, JSONSchema> = [
 ]
 
 final class ContactsService: Service {
-    private let contactStore = CNContactStore()
+    let contactStore = CNContactStore()
     private let contactStoreQueue = DispatchQueue(label: "iMCP.contacts", qos: .utility)
 
     static let shared = ContactsService()
 
-    private func runContactStore<T>(_ operation: @escaping () throws -> T) async throws -> T {
+    /// Runs `operation` on the contact store's queue, one operation at a time,
+    /// so that a fetch, edit, and save happen together.
+    func runContactStore<T>(_ operation: @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             contactStoreQueue.async {
                 continuation.resume(with: Result { try operation() })
@@ -133,6 +135,11 @@ final class ContactsService: Service {
     }
 
     var tools: [Tool] {
+        return contactTools + groupTools
+    }
+
+    /// The tools for contacts. `groupTools` holds the ones for groups (see `ContactsGroups.swift`).
+    @ToolBuilder private var contactTools: [Tool] {
         Tool(
             name: "contacts_me",
             description:
@@ -246,6 +253,10 @@ final class ContactsService: Service {
                         default: .int(0),
                         minimum: 0
                     ),
+                    "group": .string(
+                        description:
+                            "Identifier of a group, as contacts_groups_list returns it, to list only its members"
+                    ),
                 ],
                 additionalProperties: false
             ),
@@ -264,9 +275,21 @@ final class ContactsService: Service {
                 offset = value
             }
 
+            let group: String?
+            switch arguments["group"] {
+            case nil: group = nil
+            case .string(let identifier): group = identifier
+            default: throw ContactsInputError(message: "group must be a group identifier from contacts_groups_list.")
+            }
+
             let contacts = try await self.runContactStore {
                 var results: [CNContact] = []
                 let request = CNContactFetchRequest(keysToFetch: contactKeys)
+                if let group {
+                    // An unknown identifier would match no one, which reads as an empty group.
+                    _ = try self.group(group)
+                    request.predicate = CNContact.predicateForContactsInGroup(withIdentifier: group)
+                }
                 request.unifyResults = true
                 request.sortOrder = .userDefault
                 try self.contactStore.enumerateContacts(with: request) { contact, _ in
@@ -379,7 +402,69 @@ final class ContactsService: Service {
                 return Person(newContact)
             }
         }
+
+        Tool(
+            name: "contacts_delete",
+            description:
+                "Delete a contact. This cannot be undone, and the account may delete the contact on the person's other devices too.",
+            inputSchema: .object(
+                properties: [
+                    "identifier": .string(
+                        description: "Identifier of the contact to delete, as the other contacts tools return it"
+                    )
+                ],
+                required: ["identifier"],
+                additionalProperties: false
+            ),
+            annotations: .init(
+                title: "Delete Contact",
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: true,
+                openWorldHint: false
+            )
+        ) { arguments in
+            guard case let .string(identifier) = arguments["identifier"], !identifier.isEmpty else {
+                throw ContactsInputError(message: "identifier must be a contact identifier.")
+            }
+
+            return try await self.runContactStore {
+                let saveRequest = CNSaveRequest()
+                saveRequest.delete(try self.mutableContact(identifier))
+                try self.contactStore.execute(saveRequest)
+                return Value.object([
+                    "deleted": .bool(true),
+                    "identifier": .string(identifier),
+                ])
+            }
+        }
     }
+
+    /// The contact with an identifier, ready to change. Call it on the contact store's queue.
+    func mutableContact(_ identifier: String) throws -> CNMutableContact {
+        let request = CNContactFetchRequest(keysToFetch: [CNContactIdentifierKey as CNKeyDescriptor])
+        request.predicate = CNContact.predicateForContacts(withIdentifiers: [identifier])
+        request.mutableObjects = true
+        request.unifyResults = true
+
+        var contact: CNMutableContact?
+        try contactStore.enumerateContacts(with: request) { fetchedContact, stop in
+            contact = fetchedContact as? CNMutableContact
+            stop.pointee = true
+        }
+        guard let contact else {
+            throw ContactsInputError(message: "No contact has the identifier \(identifier).")
+        }
+        return contact
+    }
+}
+
+/// A contacts argument that the tools can't use. Nothing was changed.
+struct ContactsInputError: LocalizedError, CustomStringConvertible, Equatable {
+    let message: String
+
+    var errorDescription: String? { message }
+    var description: String { message }
 }
 
 /// Includes people marked as companies in Contacts.
