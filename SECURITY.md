@@ -5,7 +5,7 @@
 Please don't report security vulnerabilities
 in public issues, discussions, or pull requests.
 Instead, report them privately through
-[GitHub's reporting form](https://github.com/mattt/iMCP/security/advisories/new)
+[GitHub's reporting form](https://github.com/jkzh40/iMCP/security/advisories/new)
 for this repository.
 
 Please include:
@@ -36,10 +36,10 @@ Please report problems that let something get around iMCP's controls, such as:
 
 ## Supported Versions
 
-Security fixes go into the latest release.
-Please check that the problem still happens with
-[the latest version](https://github.com/mattt/iMCP/releases/latest)
-before you report it.
+This fork has no releases. Security fixes go into `main`.
+Please check that the problem still happens on `main` before you report it.
+Report problems in code that this fork shares with upstream to
+[mattt/iMCP](https://github.com/mattt/iMCP/security/advisories/new) as well.
 
 ## Scope
 

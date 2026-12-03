@@ -23,9 +23,6 @@ jobs:
                     - macos: "26"
                       xcode: "26.0"
                       runner: macos-26
-                    - macos: "27"
-                      xcode: "27.0"
-                      runner: xcode-27
         timeout-minutes: 10
         steps:
             - name: Checkout code

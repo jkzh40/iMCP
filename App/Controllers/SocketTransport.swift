@@ -21,7 +21,7 @@ actor SocketTransport: Transport {
 
     /// Creates a transport that owns `descriptor` and closes it when the transport disconnects.
     init(descriptor: Int32, logger: Logger? = nil) {
-        let queue = DispatchQueue(label: "me.mattt.iMCP.socket-transport")
+        let queue = DispatchQueue(label: "com.jkzh40.iMCP.socket-transport")
         self.queue = queue
         self.channel = DispatchIO(type: .stream, fileDescriptor: descriptor, queue: queue) { _ in
             close(descriptor)
@@ -29,7 +29,7 @@ actor SocketTransport: Transport {
         self.channel.setLimit(lowWater: 1)
         self.logger =
             logger
-            ?? Logger(label: "me.mattt.iMCP.socket-transport", factory: { _ in SwiftLogNoOpLogHandler() })
+            ?? Logger(label: "com.jkzh40.iMCP.socket-transport", factory: { _ in SwiftLogNoOpLogHandler() })
         (self.messages, self.continuation) = AsyncThrowingStream.makeStream()
     }
 

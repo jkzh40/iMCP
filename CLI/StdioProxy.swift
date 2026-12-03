@@ -8,7 +8,7 @@ import struct Foundation.Data
 /// A proxy between standard I/O and a connected socket to the iMCP app.
 actor StdioProxy {
     private let channel: DispatchIO
-    private let queue = DispatchQueue(label: "me.mattt.iMCP.server.socket")
+    private let queue = DispatchQueue(label: "com.jkzh40.iMCP.server.socket")
     private let stdinBufferSize: Int
     private var isRunning = false
 

@@ -158,7 +158,7 @@ extension NSAppleScript {
     /// Creates and runs each script in one block, off the main thread.
     /// Script objects are not shared between queue blocks.
     /// Tests hold this queue to keep a script waiting.
-    static let executionQueue = DispatchQueue(label: "me.mattt.iMCP.AppleScript")
+    static let executionQueue = DispatchQueue(label: "com.jkzh40.iMCP.AppleScript")
 
     /// A call to a handler that a script defines, with its arguments.
     ///

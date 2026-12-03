@@ -1,7 +1,7 @@
 import Logging
 import ServiceLifecycle
 
-var log = Logger(label: "me.mattt.iMCP.server") { StreamLogHandler.standardError(label: $0) }
+var log = Logger(label: "com.jkzh40.iMCP.server") { StreamLogHandler.standardError(label: $0) }
 #if DEBUG
     log.logLevel = .debug
 #else

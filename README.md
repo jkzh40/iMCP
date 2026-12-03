@@ -11,6 +11,11 @@ local models served by [llama.cpp][llama-cpp],
 and a [growing list of clients][mcp-clients] that support the
 [Model Context Protocol (MCP)][mcp].
 
+This repository is a personal fork of [mattt/iMCP](https://github.com/mattt/iMCP).
+It runs without App Sandbox, signs with its own team,
+and installs only by building from source.
+See [docs/fork-plan.md](docs/fork-plan.md) for what differs and why.
+
 ## Capabilities
 
 <table>
@@ -133,17 +138,18 @@ Then follow the instructions for your AI app:
 - [ChatGPT desktop app](#connect-to-the-chatgpt-desktop-app)
 - [Claude Code, llama.cpp, and other clients](#connect-to-other-clients)
 
-### Download and open the app
+### Build and open the app
 
-First, [download the iMCP app](https://iMCP.app/download)
-(requires macOS 15.3 or later).
-
-Or, if you have [Homebrew](https://brew.sh) installed,
-you can run the following command:
+iMCP requires macOS 15.1 or later and Xcode signed in to team `ZAVJ65P2T8`.
+For development, open `iMCP.xcodeproj` and run the iMCP scheme.
+For a notarized Developer ID copy, run:
 
 ```console
-brew install --cask mattt/tap/iMCP
+KEYCHAIN_PROFILE=<notarytool profile> Scripts/release.sh
 ```
+
+Then move `dist/export/iMCP.app` to `/Applications`
+and turn on iMCP in System Settings > Privacy & Security > Full Disk Access.
 
 <img align="right" width="344" src="/Assets/imcp-screenshot-first-launch.png" alt="Screenshot of the iMCP menu, with the Enable MCP Server switch at the top and a list of services below it" />
 
@@ -823,11 +829,9 @@ So the Home service runs in a separate Catalyst app,
 [`iMCP Helper`](/Helper/).
 Apple doesn't allow HomeKit in Developer ID apps,
 so iMCP's release build doesn't include the helper.
-Build and install it with your own Apple Developer account:
+Build and install it from this repository:
 
 ```console
-git clone https://github.com/mattt/iMCP.git
-cd iMCP
 Scripts/install-helper.sh
 ```
 
@@ -870,12 +874,10 @@ The window also reports startup and permission errors.
 The Mac's iCloud account must have access to the home,
 and writes can require the owner or administrator role.
 
-After an iMCP update,
-rebuild the helper from the tag that matches the new version:
+After you rebuild iMCP,
+rebuild the helper from the same commit:
 
 ```console
-git fetch --tags
-git checkout <version>
 Scripts/install-helper.sh
 ```
 

@@ -901,7 +901,7 @@ final class LocalSocketListener: @unchecked Sendable {
 
         let source = DispatchSource.makeReadSource(
             fileDescriptor: descriptor,
-            queue: DispatchQueue(label: "me.mattt.iMCP.socket-listener")
+            queue: DispatchQueue(label: "com.jkzh40.iMCP.socket-listener")
         )
         source.setEventHandler {
             while true {
