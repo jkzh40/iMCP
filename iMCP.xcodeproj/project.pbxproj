@@ -107,6 +107,7 @@
 		E1EC00000000000000010003 /* ../../App/Services/CalendarColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000010002 /* ../../App/Services/CalendarColor.swift */; };
 		E1EC00000000000000020001 /* ../../App/Services/Calendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000020000 /* ../../App/Services/Calendar.swift */; };
 		E1EC00000000000000020003 /* ../../App/Services/CalendarCalendars.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000020002 /* ../../App/Services/CalendarCalendars.swift */; };
+		E1EC00000000000000030001 /* ../../App/Services/MusicPlaylistEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC00000000000000030000 /* ../../App/Services/MusicPlaylistEditing.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -214,6 +215,7 @@
 		E1EC00000000000000010002 /* ../../App/Services/CalendarColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/CalendarColor.swift; sourceTree = "<group>"; };
 		E1EC00000000000000020000 /* ../../App/Services/Calendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/Calendar.swift; sourceTree = "<group>"; };
 		E1EC00000000000000020002 /* ../../App/Services/CalendarCalendars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/CalendarCalendars.swift; sourceTree = "<group>"; };
+		E1EC00000000000000030000 /* ../../App/Services/MusicPlaylistEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/Services/MusicPlaylistEditing.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -359,6 +361,7 @@
 				B13500000000000000000011 /* ../../App/Services/NotesWriting.swift */,
 				B13500000000000000000012 /* ../../App/Services/NotesWriteTools.swift */,
 				B13300000000000000000010 /* MusicTests.swift */,
+				E1EC00000000000000030000 /* ../../App/Services/MusicPlaylistEditing.swift */,
 				B13300000000000000000011 /* ../../App/Services/Music.swift */,
 				A40000000000000000000012 /* ../../Shared/Extensions/Logger+Extensions.swift */,
 				A40000000000000000000013 /* ../../Shared/Extensions/Bundle+Extensions.swift */,
@@ -737,6 +740,7 @@
 				B13500000000000000000021 /* ../../App/Services/NotesWriting.swift in Sources */,
 				B13500000000000000000022 /* ../../App/Services/NotesWriteTools.swift in Sources */,
 				B13300000000000000000020 /* MusicTests.swift in Sources */,
+				E1EC00000000000000030001 /* ../../App/Services/MusicPlaylistEditing.swift in Sources */,
 				B13300000000000000000021 /* ../../App/Services/Music.swift in Sources */,
 				A40000000000000000000022 /* ../../Shared/Extensions/Logger+Extensions.swift in Sources */,
 				A40000000000000000000023 /* ../../Shared/Extensions/Bundle+Extensions.swift in Sources */,

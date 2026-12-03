@@ -31,6 +31,12 @@ final class MusicService: Service {
     }
 
     var tools: [Tool] {
+        return playbackAndLibraryTools + playlistEditingTools
+    }
+
+    /// The tools that play music and read the library and catalog.
+    /// `playlistEditingTools` holds the ones that change playlists (see `MusicPlaylistEditing.swift`).
+    @ToolBuilder private var playbackAndLibraryTools: [Tool] {
         Tool(
             name: "music_now_playing",
             description: "Get currently playing track info from Music app",
@@ -400,9 +406,12 @@ extension MusicService {
     }
 
     /// Runs a script that sends Apple events to Music, off the main thread.
-    private func executeAppleScript(_ source: String) async throws -> NSAppleEventDescriptor {
+    func executeAppleScript(
+        _ source: String,
+        calling subroutine: NSAppleScript.Subroutine? = nil
+    ) async throws -> NSAppleEventDescriptor {
         do {
-            return try await NSAppleScript.execute(source)
+            return try await NSAppleScript.execute(source, calling: subroutine)
         } catch let error as NSAppleScript.ExecutionError {
             if error.number == Int(errAEEventNotPermitted) {
                 throw NSError(
@@ -422,7 +431,7 @@ extension MusicService {
         }
     }
 
-    private func listItems(from descriptor: NSAppleEventDescriptor) -> [NSAppleEventDescriptor] {
+    func listItems(from descriptor: NSAppleEventDescriptor) -> [NSAppleEventDescriptor] {
         guard descriptor.descriptorType == typeAEList, descriptor.numberOfItems > 0 else {
             return []
         }

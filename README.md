@@ -73,7 +73,7 @@ See [docs/fork-plan.md](docs/fork-plan.md) for what differs and why.
       <img src="Assets/music.svg" width="48" height="48" alt="" role="presentation"/>
     </th>
     <td><strong>Music</strong></td>
-    <td>See what's playing in the Music app, control playback, list your playlists and their tracks, and search the Apple Music catalog. Playback and playlist tools need Automation permission for Music; catalog search needs Apple Music access.</td>
+    <td>See what's playing in the Music app, control playback, list, create, rename, and delete your playlists, add and remove their tracks, search your library, and search the Apple Music catalog. Playback and playlist tools need Automation permission for Music; catalog search needs Apple Music access.</td>
   </tr>
   <tr>
     <th width="48">

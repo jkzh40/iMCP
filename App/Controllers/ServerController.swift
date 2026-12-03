@@ -159,7 +159,7 @@ enum ServiceRegistry {
             ),
             ServiceConfig(
                 name: "Music",
-                summary: "See what's playing in Music, control playback, and search the Apple Music catalog.",
+                summary: "Control playback, edit your playlists, and search your library and the Apple Music catalog.",
                 iconName: "music.note",
                 color: .black,
                 service: MusicService.shared,

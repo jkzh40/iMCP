@@ -263,4 +263,19 @@ final class MusicTests: XCTestCase {
             String(describing: errorInfo)
         )
     }
+
+    // MARK: - Playlist editing
+
+    func testTrackIDsMustBePersistentIDs() throws {
+        XCTAssertEqual(
+            try MusicService.trackIDs(from: .array(["0123456789abcdef", "FEDCBA9876543210", "0123456789ABCDEF"])),
+            ["0123456789ABCDEF", "FEDCBA9876543210", "0123456789ABCDEF"]
+        )
+        let bad: [Value?] = [
+            nil, .array([]), .string("0123456789ABCDEF"), .array(["0123"]), .array(["0123456789ABCDEG"]),
+        ]
+        for value in bad {
+            XCTAssertThrowsError(try MusicService.trackIDs(from: value), "\(String(describing: value))")
+        }
+    }
 }
