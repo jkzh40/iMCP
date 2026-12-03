@@ -333,7 +333,7 @@ Options:
    ```
    No change to the code-signing requirement. One client identity, one handshake implementation.
 3. **Fork, separate binary** (chosen, D10): a separate binary with its own identifier. Extend
-   `CodeRequirement.releaseClient` with a second `signed(identifier:)` clause.
+   `CodeRequirement.client` with a second `signed(identifier:)` clause.
    Keep the team pin.
 
 Tradeoffs between options 2 and 3:
@@ -353,7 +353,7 @@ Decision (D10): separate binary. Consequences:
 1. Extract the client side of `CLI/LocalSocket.swift` (socket discovery, app signature check,
    hello, credential) into a local SwiftPM package that both `imcp-server` and the new binary link.
    Do not duplicate it.
-2. Extend `CodeRequirement.releaseClient` with a second `signed(identifier:)` clause for the
+2. Extend `CodeRequirement.client` with a second `signed(identifier:)` clause for the
    new binary. Keep the team pin. Add a test that both identifiers pass and an unknown one fails.
 3. Add an Xcode target for the binary, signed by the same team. Install it with the app
    and symlink it onto `PATH`.
