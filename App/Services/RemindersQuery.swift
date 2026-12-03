@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure logic behind the Reminders tools: due-date parsing,
-// search normalization, paging, named views, batch bookkeeping, list colors,
+// search normalization, paging, named views, batch bookkeeping,
 // and the strictness check for geocoded addresses. Nothing here touches
 // EventKit, so the test target compiles this file on its own.
 //
@@ -464,58 +464,6 @@ enum RemindersQuery {
         if statuses.allSatisfy({ $0 == .succeeded }) { return "completed" }
         if statuses.allSatisfy({ $0 == .failed || $0 == .skipped }) { return "failed" }
         return "partial"
-    }
-
-    // MARK: - List colors
-
-    struct RGB: Equatable {
-        var red: Double
-        var green: Double
-        var blue: Double
-
-        var hex: String {
-            func byte(_ value: Double) -> Int { Int((value * 255).rounded()) }
-            return String(
-                format: "#%02X%02X%02X",
-                byte(red),
-                byte(green),
-                byte(blue)
-            )
-        }
-    }
-
-    /// Reminders' color names, with the system palette values.
-    static let namedListColors: [String: RGB] = {
-        func rgb(_ hex: UInt32) -> RGB {
-            RGB(
-                red: Double((hex >> 16) & 0xFF) / 255,
-                green: Double((hex >> 8) & 0xFF) / 255,
-                blue: Double(hex & 0xFF) / 255
-            )
-        }
-        return [
-            "red": rgb(0xFF3B30), "orange": rgb(0xFF9500), "yellow": rgb(0xFFCC00),
-            "green": rgb(0x34C759), "blue": rgb(0x007AFF), "purple": rgb(0xAF52DE),
-            "brown": rgb(0xA2845E), "gray": rgb(0x8E8E93), "grey": rgb(0x8E8E93),
-            "cyan": rgb(0x32ADE6), "teal": rgb(0x30B0C7),
-        ]
-    }()
-
-    static func parseListColor(_ string: String) throws -> RGB {
-        let text = string.trimmingCharacters(in: .whitespaces).lowercased()
-        if let named = namedListColors[text] { return named }
-        if text.hasPrefix("#"), text.count == 7, let value = UInt32(text.dropFirst(), radix: 16) {
-            return RGB(
-                red: Double((value >> 16) & 0xFF) / 255,
-                green: Double((value >> 8) & 0xFF) / 255,
-                blue: Double(value & 0xFF) / 255
-            )
-        }
-        throw RemindersInputError(
-            code: "invalid_color",
-            message:
-                "Unknown color \"\(string)\". Use red, orange, yellow, green, blue, purple, brown, gray, cyan, teal, or #RRGGBB."
-        )
     }
 
     // MARK: - Address strictness

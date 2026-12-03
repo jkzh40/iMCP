@@ -273,7 +273,7 @@ final class RemindersService: Service {
                     "title": .string(reminderList.title),
                     "source": .string(reminderList.source.title),
                     "color": .string(reminderList.color.accessibilityName),
-                    "colorHex": Self.hex(of: reminderList).map { .string($0) } ?? .null,
+                    "colorHex": CalendarColor.hex(of: reminderList).map { .string($0) } ?? .null,
                     "isEditable": .bool(reminderList.allowsContentModifications),
                     "isSubscribed": .bool(reminderList.isSubscribed),
                 ])
@@ -731,10 +731,7 @@ final class RemindersService: Service {
             inputSchema: .object(
                 properties: [
                     "title": .string(description: "Title of the new reminder list"),
-                    "color": .string(
-                        description:
-                            "red, orange, yellow, green, blue, purple, brown, gray, cyan, teal, or #RRGGBB"
-                    ),
+                    "color": .string(description: CalendarColor.parameterDescription),
                 ],
                 required: ["title"],
                 additionalProperties: false
@@ -762,7 +759,7 @@ final class RemindersService: Service {
                 )
             }
             try Self.rejectUnknownKeys(arguments, allowed: ["title", "color"])
-            let color = try Self.colorChange(arguments["color"])
+            let color = try CalendarColor.cgColor(from: arguments["color"])
 
             // Prefer the source of the default list (usually iCloud), falling back
             // to the local source so the list is always creatable.
@@ -792,7 +789,7 @@ final class RemindersService: Service {
                 "title": .string(list.title),
                 "source": .string(list.source.title),
                 "color": .string(list.color.accessibilityName),
-                "colorHex": Self.hex(of: list).map { .string($0) } ?? .null,
+                "colorHex": CalendarColor.hex(of: list).map { .string($0) } ?? .null,
             ])
         }
 
@@ -1144,7 +1141,7 @@ final class RemindersService: Service {
                 "title": .string(list.title),
                 "source": .string(list.source.title),
                 "color": .string(list.color.accessibilityName),
-                "colorHex": Self.hex(of: list).map { .string($0) } ?? .null,
+                "colorHex": CalendarColor.hex(of: list).map { .string($0) } ?? .null,
                 "isEditable": .bool(list.allowsContentModifications),
                 "isSubscribed": .bool(list.isSubscribed),
                 "activeCount": .int(active.count),
@@ -1392,10 +1389,7 @@ final class RemindersService: Service {
                     ),
                     "name": .string(description: "Current name of the list, used when identifier is omitted"),
                     "title": .string(description: "New title"),
-                    "color": .string(
-                        description:
-                            "red, orange, yellow, green, blue, purple, brown, gray, cyan, teal, or #RRGGBB"
-                    ),
+                    "color": .string(description: CalendarColor.parameterDescription),
                 ],
                 additionalProperties: false
             ),
@@ -1440,7 +1434,7 @@ final class RemindersService: Service {
                     message: "title must be a non-empty string."
                 )
             }
-            let newColor = try Self.colorChange(arguments["color"])
+            let newColor = try CalendarColor.cgColor(from: arguments["color"])
             if let newTitle { list.title = newTitle }
             if let newColor { list.cgColor = newColor }
             do {
@@ -1454,7 +1448,7 @@ final class RemindersService: Service {
                 "title": .string(list.title),
                 "source": .string(list.source.title),
                 "color": .string(list.color.accessibilityName),
-                "colorHex": Self.hex(of: list).map { .string($0) } ?? .null,
+                "colorHex": CalendarColor.hex(of: list).map { .string($0) } ?? .null,
             ])
         }
     }
@@ -1741,29 +1735,6 @@ final class RemindersService: Service {
     }
 
     /// The color a `color` argument names, or nil when it is absent.
-    private static func colorChange(_ value: Value?) throws -> CGColor? {
-        switch value {
-        case nil: return nil
-        case .string(let text):
-            let rgb = try RemindersQuery.parseListColor(text)
-            return CGColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
-        default:
-            throw RemindersInputError(code: "invalid_color", message: "color must be a string.")
-        }
-    }
-
-    private static func hex(of list: EKCalendar) -> String? {
-        guard let cgColor = list.cgColor,
-            let srgb = cgColor.converted(
-                to: CGColorSpace(name: CGColorSpace.sRGB)!,
-                intent: .defaultIntent,
-                options: nil
-            ),
-            let c = srgb.components, c.count >= 3
-        else { return nil }
-        return RemindersQuery.RGB(red: Double(c[0]), green: Double(c[1]), blue: Double(c[2])).hex
-    }
-
     /// Applies optional properties from tool arguments to a reminder.
     /// A `null` value clears the corresponding property. Everything is
     /// parsed and validated before the reminder is touched: EventKit retains

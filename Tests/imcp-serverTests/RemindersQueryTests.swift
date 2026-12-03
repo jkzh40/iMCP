@@ -234,19 +234,6 @@ final class RemindersQueryTests: XCTestCase {
         XCTAssertEqual(RemindersQuery.batchOverallStatus([.succeeded, .uncertain, .skipped]), "partial")
     }
 
-    // MARK: - Colors
-
-    func testListColors() throws {
-        XCTAssertEqual(try RemindersQuery.parseListColor("Blue").hex, "#007AFF")
-        XCTAssertEqual(try RemindersQuery.parseListColor("#ff8d28").hex, "#FF8D28")
-        XCTAssertEqual(try RemindersQuery.parseListColor("grey"), try RemindersQuery.parseListColor("gray"))
-        XCTAssertThrowsError(try RemindersQuery.parseListColor("chartreuse")) {
-            XCTAssertEqual(($0 as? RemindersInputError)?.code, "invalid_color")
-        }
-        XCTAssertThrowsError(try RemindersQuery.parseListColor("#12345"))
-        XCTAssertThrowsError(try RemindersQuery.parseListColor("#GGGGGG"))
-    }
-
     // MARK: - Address strictness
 
     private func candidate(
