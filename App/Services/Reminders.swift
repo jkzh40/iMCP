@@ -268,15 +268,12 @@ final class RemindersService: Service {
             let reminderLists = self.eventStore.calendars(for: .reminder)
 
             return reminderLists.map { reminderList in
-                Value.object([
-                    "identifier": .string(reminderList.calendarIdentifier),
-                    "title": .string(reminderList.title),
-                    "source": .string(reminderList.source.title),
-                    "color": .string(reminderList.color.accessibilityName),
-                    "colorHex": CalendarColor.hex(of: reminderList).map { .string($0) } ?? .null,
-                    "isEditable": .bool(reminderList.allowsContentModifications),
-                    "isSubscribed": .bool(reminderList.isSubscribed),
-                ])
+                Value.object(
+                    reminderList.toolFields.merging([
+                        "isEditable": .bool(reminderList.allowsContentModifications),
+                        "isSubscribed": .bool(reminderList.isSubscribed),
+                    ]) { $1 }
+                )
             }
         }
 
@@ -784,13 +781,7 @@ final class RemindersService: Service {
 
             try self.eventStore.saveCalendar(list, commit: true)
 
-            return Value.object([
-                "identifier": .string(list.calendarIdentifier),
-                "title": .string(list.title),
-                "source": .string(list.source.title),
-                "color": .string(list.color.accessibilityName),
-                "colorHex": CalendarColor.hex(of: list).map { .string($0) } ?? .null,
-            ])
+            return Value.object(list.toolFields)
         }
 
         Tool(
@@ -866,11 +857,7 @@ final class RemindersService: Service {
                 throw error
             }
 
-            return Value.object([
-                "identifier": .string(list.calendarIdentifier),
-                "title": .string(list.title),
-                "source": .string(list.source.title),
-            ])
+            return Value.object(list.toolFields)
         }
 
         Tool(
@@ -1136,26 +1123,23 @@ final class RemindersService: Service {
             let now = Date()
             let calendar = Calendar.current
             let active = reminders.filter { !$0.isCompleted }
-            return Value.object([
-                "identifier": .string(list.calendarIdentifier),
-                "title": .string(list.title),
-                "source": .string(list.source.title),
-                "color": .string(list.color.accessibilityName),
-                "colorHex": CalendarColor.hex(of: list).map { .string($0) } ?? .null,
-                "isEditable": .bool(list.allowsContentModifications),
-                "isSubscribed": .bool(list.isSubscribed),
-                "activeCount": .int(active.count),
-                "completedCount": .int(reminders.count - active.count),
-                "overdueCount": .int(
-                    active.filter {
-                        RemindersQuery.Views.isOverdue(
-                            $0.dueDateComponents,
-                            now: now,
-                            calendar: calendar
-                        )
-                    }.count
-                ),
-            ])
+            return Value.object(
+                list.toolFields.merging([
+                    "isEditable": .bool(list.allowsContentModifications),
+                    "isSubscribed": .bool(list.isSubscribed),
+                    "activeCount": .int(active.count),
+                    "completedCount": .int(reminders.count - active.count),
+                    "overdueCount": .int(
+                        active.filter {
+                            RemindersQuery.Views.isOverdue(
+                                $0.dueDateComponents,
+                                now: now,
+                                calendar: calendar
+                            )
+                        }.count
+                    ),
+                ]) { $1 }
+            )
         }
 
         // MARK: Batch writes
@@ -1443,13 +1427,7 @@ final class RemindersService: Service {
                 list.rollback()
                 throw error
             }
-            return Value.object([
-                "identifier": .string(list.calendarIdentifier),
-                "title": .string(list.title),
-                "source": .string(list.source.title),
-                "color": .string(list.color.accessibilityName),
-                "colorHex": CalendarColor.hex(of: list).map { .string($0) } ?? .null,
-            ])
+            return Value.object(list.toolFields)
         }
     }
 
@@ -1608,13 +1586,13 @@ final class RemindersService: Service {
             fields["startDate"] = .string(text)
         }
         if let completionDate = reminder.completionDate {
-            fields["completedAt"] = .string(Self.iso8601String(completionDate))
+            fields["completedAt"] = .string(completionDate.localISO8601String)
         }
         if let created = reminder.creationDate {
-            fields["createdAt"] = .string(Self.iso8601String(created))
+            fields["createdAt"] = .string(created.localISO8601String)
         }
         if let modified = reminder.lastModifiedDate {
-            fields["modifiedAt"] = .string(Self.iso8601String(modified))
+            fields["modifiedAt"] = .string(modified.localISO8601String)
         }
         if let rule = reminder.recurrenceRules?.first {
             fields["recurrence"] = Recurrence.value(for: rule)
@@ -1641,7 +1619,7 @@ final class RemindersService: Service {
         if let date = alarm.absoluteDate {
             return .object([
                 "type": .string("absolute"),
-                "datetime": .string(iso8601String(date)),
+                "datetime": .string(date.localISO8601String),
             ])
         }
         // A stored alarm can carry any offset. Convert without trapping: an
@@ -2099,23 +2077,13 @@ final class RemindersService: Service {
 
     /// Encodes a reminder as a PlanAction, layering on recurrence and completion
     /// details that the schema.org representation does not carry.
-    ///
-    /// A list item is encoded as an array element, without the `@context` of a root value,
-    /// so that the list can give the context once.
+    /// A list item leaves out `@context` (see `Value.init(toolOutput:isListItem:)`).
     private func payload(for reminder: EKReminder, isListItem: Bool = false) throws -> Value {
-        let encoder = JSONEncoder()
-        encoder.userInfo[Ontology.DateTime.timeZoneOverrideKey] = TimeZone.current
-        encoder.userInfo[JSONLD.omitsNestedTypesKey] = true
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-
-        let base =
-            isListItem
-            ? try JSONDecoder().decode([Value].self, from: encoder.encode([PlanAction(reminder)]))[0]
-            : try JSONDecoder().decode(Value.self, from: encoder.encode(PlanAction(reminder)))
+        let base = try Value(toolOutput: PlanAction(reminder), isListItem: isListItem)
         guard case .object(var fields) = base else { return base }
 
         if let completionDate = reminder.completionDate {
-            fields["completedAt"] = .string(Self.iso8601String(completionDate))
+            fields["completedAt"] = .string(completionDate.localISO8601String)
         }
 
         if let recurrenceRule = reminder.recurrenceRules?.first {
@@ -2151,15 +2119,6 @@ final class RemindersService: Service {
                 userInfo: [NSLocalizedDescriptionKey: "\(description) must be an integer."]
             )
         }
-    }
-
-    /// A bare ISO 8601 string, as the reminders tools accept: the ontology
-    /// encoder writes a JSON-LD wrapper for root-level DateTime values.
-    private static func iso8601String(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone.current
-        return formatter.string(from: date)
     }
 
     /// Parses an ISO 8601 date string into due/start date components,

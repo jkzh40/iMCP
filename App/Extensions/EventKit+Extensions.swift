@@ -1,3 +1,4 @@
+import AppKit
 import EventKit
 
 extension EKEventAvailability {
@@ -173,5 +174,18 @@ extension EKRecurrenceDayOfWeek {
         default: return nil
         }
         return EKRecurrenceDayOfWeek(dayOfTheWeek: weekday, weekNumber: weekNumber)
+    }
+}
+
+extension EKCalendar {
+    /// The fields that the Reminders and Calendar tools return for a reminder list or an event calendar.
+    var toolFields: [String: Value] {
+        [
+            "identifier": .string(calendarIdentifier),
+            "title": .string(title),
+            "source": .string(source.title),
+            "color": .string(color.accessibilityName),
+            "colorHex": CalendarColor.hex(of: self).map { .string($0) } ?? .null,
+        ]
     }
 }

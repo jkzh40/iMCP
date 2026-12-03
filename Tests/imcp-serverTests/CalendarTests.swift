@@ -10,7 +10,7 @@ final class CalendarTests: XCTestCase {
         XCTAssertEqual(try CalendarColor.parse("#ff8d28").hex, "#FF8D28")
         XCTAssertEqual(try CalendarColor.parse("grey"), try CalendarColor.parse("gray"))
         XCTAssertThrowsError(try CalendarColor.parse("chartreuse")) {
-            XCTAssertTrue($0 is CalendarColor.InvalidColor)
+            XCTAssertTrue($0 is ToolInputError)
         }
         XCTAssertThrowsError(try CalendarColor.parse("#12345"))
         XCTAssertThrowsError(try CalendarColor.parse("#GGGGGG"))
@@ -20,7 +20,7 @@ final class CalendarTests: XCTestCase {
 
     func testARecurringEventChangesHowItRepeatsOnlyFromAnOccurrenceOn() {
         XCTAssertThrowsError(try CalendarService.checkRecurrenceChange(eventIsRecurring: true, span: .thisEvent)) {
-            XCTAssertTrue($0 is Recurrence.InputError, "\($0)")
+            XCTAssertTrue($0 is ToolInputError, "\($0)")
         }
         XCTAssertNoThrow(try CalendarService.checkRecurrenceChange(eventIsRecurring: true, span: .futureEvents))
         XCTAssertNoThrow(try CalendarService.checkRecurrenceChange(eventIsRecurring: false, span: .thisEvent))

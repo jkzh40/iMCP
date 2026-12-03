@@ -12,6 +12,19 @@ extension FileManager {
     )
 }
 
+extension Date {
+    /// The date as a bare ISO 8601 string in the Mac's time zone, as the tools' date parameters accept.
+    ///
+    /// The ontology encoder writes a JSON-LD wrapper for a root-level `DateTime`, so tools that
+    /// return a date beside other fields use this string.
+    var localISO8601String: String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone.current
+        return formatter.string(from: self)
+    }
+}
+
 extension ISO8601DateFormatter {
     /// Attempts to parse a date string using common ISO 8601 variants,
     /// falling back to local-time parsing when no timezone is present.

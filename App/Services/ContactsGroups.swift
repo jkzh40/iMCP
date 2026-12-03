@@ -63,7 +63,7 @@ extension ContactsService {
             switch arguments["account"] {
             case nil: accountName = nil
             case .string(let account): accountName = account
-            default: throw ContactsInputError(message: "account must be a string.")
+            default: throw ToolInputError(message: "account must be a string.")
             }
             return try await self.runContactStore {
                 let container = try accountName.map(self.container(named:)) ?? self.defaultContainer()
@@ -97,7 +97,7 @@ extension ContactsService {
                 openWorldHint: false
             )
         ) { arguments in
-            let identifier = try Self.identifier(arguments["identifier"], of: "group")
+            let identifier = try Self.groupIdentifier(arguments["identifier"])
             let name = try Self.name(arguments["name"])
             return try await self.runContactStore {
                 let group = try self.mutableGroup(identifier)
@@ -130,7 +130,7 @@ extension ContactsService {
                 openWorldHint: false
             )
         ) { arguments in
-            let identifier = try Self.identifier(arguments["identifier"], of: "group")
+            let identifier = try Self.groupIdentifier(arguments["identifier"])
             return try await self.runContactStore {
                 let saveRequest = CNSaveRequest()
                 saveRequest.delete(try self.mutableGroup(identifier))
@@ -198,7 +198,7 @@ extension ContactsService {
     }
 
     private func addMembers(_ arguments: [String: Value]) async throws -> Value {
-        let identifier = try Self.identifier(arguments["identifier"], of: "group")
+        let identifier = try Self.groupIdentifier(arguments["identifier"])
         let contactIdentifiers = try Self.contactIdentifiers(arguments["contacts"])
         return try await runContactStore {
             let group = try self.group(identifier)
@@ -218,7 +218,7 @@ extension ContactsService {
     /// Contacts scripting uses the same identifiers.
     /// Membership is read back afterwards, so a removal that didn't happen is an error, not a success.
     private func removeMembers(_ arguments: [String: Value]) async throws -> Value {
-        let identifier = try Self.identifier(arguments["identifier"], of: "group")
+        let identifier = try Self.groupIdentifier(arguments["identifier"])
         let contactIdentifiers = try Self.contactIdentifiers(arguments["contacts"])
         try await runContactStore {
             _ = try self.group(identifier)
@@ -234,19 +234,19 @@ extension ContactsService {
             )
         } catch let error as NSAppleScript.ExecutionError {
             if error.number == Int(errAEEventNotPermitted) {
-                throw ContactsInputError(
+                throw ToolInputError(
                     message:
                         "iMCP isn't allowed to control Contacts, which removing group members needs. Allow it in System Settings > Privacy & Security > Automation. Nothing was removed."
                 )
             }
-            throw ContactsInputError(message: "Contacts reported an error: \(error.message)")
+            throw ToolInputError(message: "Contacts reported an error: \(error.message)")
         }
 
         return try await runContactStore {
             let group = try self.group(identifier)
             let remaining = try self.memberIdentifiers(of: group).intersection(contactIdentifiers)
             guard remaining.isEmpty else {
-                throw ContactsInputError(
+                throw ToolInputError(
                     message:
                         "Contacts still lists \(remaining.sorted().joined(separator: ", ")) in the group after the removal."
                 )
@@ -273,7 +273,7 @@ extension ContactsService {
             matching: CNContainer.predicateForContainers(withIdentifiers: [identifier])
         )
         guard let container = containers.first else {
-            throw ContactsInputError(message: "Contacts has no default account. Pass account.")
+            throw ToolInputError(message: "Contacts has no default account. Pass account.")
         }
         return container
     }
@@ -286,9 +286,9 @@ extension ContactsService {
         case 1: return matches[0]
         case 0:
             let names = containers.map(\.name).sorted().joined(separator: ", ")
-            throw ContactsInputError(message: "No Contacts account is named \"\(name)\". Accounts: \(names).")
+            throw ToolInputError(message: "No Contacts account is named \"\(name)\". Accounts: \(names).")
         default:
-            throw ContactsInputError(
+            throw ToolInputError(
                 message:
                     "\(matches.count) Contacts accounts are named \"\(name)\". Leave account out to use the default."
             )
@@ -299,14 +299,14 @@ extension ContactsService {
     func group(_ identifier: String) throws -> CNGroup {
         let groups = try contactStore.groups(matching: CNGroup.predicateForGroups(withIdentifiers: [identifier]))
         guard let group = groups.first else {
-            throw ContactsInputError(message: "No group has the identifier \(identifier).")
+            throw ToolInputError(message: "No group has the identifier \(identifier).")
         }
         return group
     }
 
     private func mutableGroup(_ identifier: String) throws -> CNMutableGroup {
         guard let group = try group(identifier).mutableCopy() as? CNMutableGroup else {
-            throw ContactsInputError(message: "The group \(identifier) can't be changed.")
+            throw ToolInputError(message: "The group \(identifier) can't be changed.")
         }
         return group
     }
@@ -334,14 +334,14 @@ extension ContactsService {
 
     private static func name(_ value: Value?) throws -> String {
         guard case .string(let name) = value, !name.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw ContactsInputError(message: "name must be a non-empty string.")
+            throw ToolInputError(message: "name must be a non-empty string.")
         }
         return name
     }
 
-    private static func identifier(_ value: Value?, of kind: String) throws -> String {
+    private static func groupIdentifier(_ value: Value?) throws -> String {
         guard case .string(let identifier) = value, !identifier.isEmpty else {
-            throw ContactsInputError(message: "identifier must be a \(kind) identifier.")
+            throw ToolInputError(message: "identifier must be a group identifier from contacts_groups_list.")
         }
         return identifier
     }
@@ -349,12 +349,12 @@ extension ContactsService {
     /// The contact identifiers of a `contacts` argument, each once, in order.
     static func contactIdentifiers(_ value: Value?) throws -> [String] {
         guard case .array(let values) = value, !values.isEmpty else {
-            throw ContactsInputError(message: "contacts must be a non-empty array of contact identifiers.")
+            throw ToolInputError(message: "contacts must be a non-empty array of contact identifiers.")
         }
         var seen: Set<String> = []
         return try values.compactMap { value in
             guard case .string(let identifier) = value, !identifier.isEmpty else {
-                throw ContactsInputError(message: "contacts must hold contact identifiers, as strings.")
+                throw ToolInputError(message: "contacts must hold contact identifiers, as strings.")
             }
             return seen.insert(identifier).inserted ? identifier : nil
         }

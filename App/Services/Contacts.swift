@@ -279,7 +279,7 @@ final class ContactsService: Service {
             switch arguments["group"] {
             case nil: group = nil
             case .string(let identifier): group = identifier
-            default: throw ContactsInputError(message: "group must be a group identifier from contacts_groups_list.")
+            default: throw ToolInputError(message: "group must be a group identifier from contacts_groups_list.")
             }
 
             let contacts = try await self.runContactStore {
@@ -425,7 +425,7 @@ final class ContactsService: Service {
             )
         ) { arguments in
             guard case let .string(identifier) = arguments["identifier"], !identifier.isEmpty else {
-                throw ContactsInputError(message: "identifier must be a contact identifier.")
+                throw ToolInputError(message: "identifier must be a contact identifier.")
             }
 
             return try await self.runContactStore {
@@ -453,18 +453,10 @@ final class ContactsService: Service {
             stop.pointee = true
         }
         guard let contact else {
-            throw ContactsInputError(message: "No contact has the identifier \(identifier).")
+            throw ToolInputError(message: "No contact has the identifier \(identifier).")
         }
         return contact
     }
-}
-
-/// A contacts argument that the tools can't use. Nothing was changed.
-struct ContactsInputError: LocalizedError, CustomStringConvertible, Equatable {
-    let message: String
-
-    var errorDescription: String? { message }
-    var description: String { message }
 }
 
 /// Includes people marked as companies in Contacts.

@@ -8,14 +8,6 @@ import JSONSchema
 /// `EKRecurrenceRule`, or as `null` to stop repeating. `value(for:)` returns the object form,
 /// which `change(from:)` accepts back unchanged.
 enum Recurrence {
-    /// A recurrence argument that can't become a rule.
-    struct InputError: LocalizedError, CustomStringConvertible, Equatable {
-        let message: String
-
-        var errorDescription: String? { message }
-        var description: String { message }
-    }
-
     /// What a recurrence argument asks for.
     enum Change {
         case set(EKRecurrenceRule)
@@ -143,7 +135,7 @@ enum Recurrence {
         case .object(let config):
             return .set(try rule(from: config))
         default:
-            throw InputError(message: "Recurrence must be a spec string, an object, or null.")
+            throw ToolInputError(message: "Recurrence must be a spec string, an object, or null.")
         }
     }
 
@@ -182,8 +174,8 @@ enum Recurrence {
     /// `monthly 4th-fri`, `monthly last-fri`, `daily x2`, or
     /// `monthly x2 last-fri`. `clear`, `none`, and `never` stop repeating.
     static func parseSpec(_ string: String) throws -> SpecInput {
-        func fail(_ message: String) -> InputError {
-            InputError(message: "Invalid recurrence \"\(string)\": \(message)")
+        func fail(_ message: String) -> ToolInputError {
+            ToolInputError(message: "Invalid recurrence \"\(string)\": \(message)")
         }
 
         let tokens =
@@ -250,7 +242,7 @@ enum Recurrence {
     /// shaped like an ordinal weekday at all.
     private static func ordinalWeekday(
         _ text: String,
-        fail: (String) -> InputError
+        fail: (String) -> ToolInputError
     ) throws -> WeekdaySpec? {
         guard let dash = text.lastIndex(of: "-"), dash != text.startIndex else { return nil }
         let ordinalText = String(text[..<dash])
@@ -309,14 +301,14 @@ enum Recurrence {
         // The object declares `additionalProperties: false`: a typo like `interva`
         // must not parse as its absent sibling and silently build a different rule.
         if let unknownKey = config.keys.filter({ !objectKeys.contains($0) }).sorted().first {
-            throw InputError(message: "Unknown recurrence property \"\(unknownKey)\".")
+            throw ToolInputError(message: "Unknown recurrence property \"\(unknownKey)\".")
         }
 
         guard let frequencyValue = config["frequency"] else {
-            throw InputError(message: "Recurrence frequency is required.")
+            throw ToolInputError(message: "Recurrence frequency is required.")
         }
         guard case .string(let frequencyString) = frequencyValue else {
-            throw InputError(message: "Recurrence frequency must be a string.")
+            throw ToolInputError(message: "Recurrence frequency must be a string.")
         }
         let frequency: EKRecurrenceFrequency
         switch frequencyString {
@@ -325,7 +317,7 @@ enum Recurrence {
         case "monthly": frequency = .monthly
         case "yearly": frequency = .yearly
         default:
-            throw InputError(
+            throw ToolInputError(
                 message:
                     "Unknown recurrence frequency \"\(frequencyString)\". Expected daily, weekly, monthly, or yearly."
             )
@@ -335,7 +327,7 @@ enum Recurrence {
         if let intervalValue = config["interval"] {
             interval = try integer(intervalValue, description: "Recurrence interval")
             guard interval >= 1 else {
-                throw InputError(message: "Recurrence interval must be at least 1.")
+                throw ToolInputError(message: "Recurrence interval must be at least 1.")
             }
         }
 
@@ -345,7 +337,7 @@ enum Recurrence {
                 guard case .string(let dayName) = dayValue,
                     let day = EKRecurrenceDayOfWeek.day(named: dayName)
                 else {
-                    throw InputError(
+                    throw ToolInputError(
                         message:
                             "Unknown day of the week. Expected sunday through saturday, optionally prefixed with first through fifth, last, or second-to-last through fifth-to-last."
                     )
@@ -361,7 +353,7 @@ enum Recurrence {
                 guard case .string(let monthName) = monthValue,
                     let index = monthNames.firstIndex(of: monthName.lowercased())
                 else {
-                    throw InputError(message: "Unknown month. Expected january through december.")
+                    throw ToolInputError(message: "Unknown month. Expected january through december.")
                 }
                 return NSNumber(value: index + 1)
             }
@@ -390,18 +382,18 @@ enum Recurrence {
 
     private static func end(from value: Value) throws -> EKRecurrenceEnd {
         guard case .object(let config) = value else {
-            throw InputError(message: "Recurrence end must be an object.")
+            throw ToolInputError(message: "Recurrence end must be an object.")
         }
         // The end object also declares additionalProperties: false.
         if let unknownKey = config.keys.filter({ !["date", "count"].contains($0) }).sorted().first {
-            throw InputError(message: "Unknown recurrence end property \"\(unknownKey)\".")
+            throw ToolInputError(message: "Unknown recurrence end property \"\(unknownKey)\".")
         }
         switch (config["date"], config["count"]) {
         case (let dateValue?, nil):
             guard case .string(let dateString) = dateValue,
                 let parsedDate = ISO8601DateFormatter.parsedLenientISO8601Date(fromISO8601String: dateString)
             else {
-                throw InputError(message: "Recurrence end date is not a valid ISO 8601 date.")
+                throw ToolInputError(message: "Recurrence end date is not a valid ISO 8601 date.")
             }
             // EKRecurrenceEnd's date is the last instant a recurrence may
             // start on (inclusive, like RFC 5545 UNTIL), so a date-only
@@ -417,11 +409,11 @@ enum Recurrence {
         case (nil, let countValue?):
             let count = try integer(countValue, description: "Recurrence end count")
             guard count >= 1 else {
-                throw InputError(message: "Recurrence end count must be an integer of at least 1.")
+                throw ToolInputError(message: "Recurrence end count must be an integer of at least 1.")
             }
             return EKRecurrenceEnd(occurrenceCount: count)
         default:
-            throw InputError(message: "Recurrence end requires either date or count, not both.")
+            throw ToolInputError(message: "Recurrence end requires either date or count, not both.")
         }
     }
 
@@ -435,11 +427,11 @@ enum Recurrence {
             // Int(exactly:) instead of Int(_:): an out-of-range integral
             // double is a recoverable error, not a trap.
             guard let int = Int(exactly: double) else {
-                throw InputError(message: "\(description) \(double) is out of range.")
+                throw ToolInputError(message: "\(description) \(double) is out of range.")
             }
             return int
         default:
-            throw InputError(message: "\(description) must be an integer.")
+            throw ToolInputError(message: "\(description) must be an integer.")
         }
     }
 
@@ -455,7 +447,7 @@ enum Recurrence {
         return try values.map { item in
             let number = try integer(item, description: "Recurrence \(description)")
             guard number != 0, bounds.contains(number) else {
-                throw InputError(
+                throw ToolInputError(
                     message:
                         "Recurrence \(description) takes nonzero integers from \(bounds.lowerBound) to \(bounds.upperBound); \(number) is not allowed."
                 )
@@ -468,7 +460,7 @@ enum Recurrence {
     private static func array(_ value: Value?, named description: String) throws -> [Value]? {
         guard let value else { return nil }
         guard case .array(let values) = value else {
-            throw InputError(message: "Recurrence \(description) must be an array.")
+            throw ToolInputError(message: "Recurrence \(description) must be an array.")
         }
         return values
     }
@@ -490,7 +482,7 @@ enum Recurrence {
 
         if let end = rule.recurrenceEnd {
             if let endDate = end.endDate {
-                fields["end"] = .object(["date": .string(iso8601String(endDate))])
+                fields["end"] = .object(["date": .string(endDate.localISO8601String)])
             } else if end.occurrenceCount > 0 {
                 fields["end"] = .object(["count": .int(end.occurrenceCount)])
             }
@@ -525,11 +517,4 @@ enum Recurrence {
         return .object(fields)
     }
 
-    /// A bare ISO 8601 string in the Mac's time zone, as the date parameters accept.
-    private static func iso8601String(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        formatter.timeZone = TimeZone.current
-        return formatter.string(from: date)
-    }
 }

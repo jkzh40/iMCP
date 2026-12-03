@@ -336,9 +336,7 @@ extension MusicService {
         }
         guard let values = value?.arrayValue, !values.isEmpty else { throw invalid() }
         return try values.map { value in
-            guard let id = value.stringValue?.uppercased(), id.count == 16, id.allSatisfy(\.isHexDigit) else {
-                throw invalid()
-            }
+            guard let id = value.stringValue.flatMap(persistentID) else { throw invalid() }
             return id
         }
     }

@@ -1,7 +1,6 @@
 import AppKit
 import MCP
 import OSLog
-import Ontology
 import SwiftUI
 import SystemPackage
 import UserNotifications
@@ -1414,13 +1413,7 @@ actor ServerNetworkManager {
                                 isError: false
                             )
                         default:
-                            let encoder = JSONEncoder()
-                            encoder.userInfo[Ontology.DateTime.timeZoneOverrideKey] =
-                                TimeZone.current
-                            encoder.userInfo[JSONLD.omitsNestedTypesKey] = true
-                            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-
-                            let data = try encoder.encode(value)
+                            let data = try JSONEncoder.toolOutput().encode(value)
                             let text = String(data: data, encoding: .utf8)!
 
                             return CallTool.Result(

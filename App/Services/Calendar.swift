@@ -1237,7 +1237,7 @@ final class CalendarService: Service {
     /// A single event becomes a series with either span.
     static func checkRecurrenceChange(eventIsRecurring: Bool, span: EKSpan) throws {
         guard eventIsRecurring, span == .thisEvent else { return }
-        throw Recurrence.InputError(
+        throw ToolInputError(
             message:
                 "Changing how a recurring event repeats applies to the occurrence and those after it. Pass span futureEvents. Nothing was changed."
         )
@@ -1246,20 +1246,11 @@ final class CalendarService: Service {
     /// An event as the tools return it: the Schema.org event with its identifier,
     /// plus its repetition rule, which Schema.org's event doesn't carry.
     ///
-    /// A list item is encoded as an array element, without the `@context` of a root value,
-    /// so that the list can give the context once.
+    /// A list item leaves out `@context` (see `Value.init(toolOutput:isListItem:)`).
     static func value(for event: EKEvent, isListItem: Bool = false) throws -> Value {
         var base = Event(event)
         base.identifier = event.eventIdentifier
-
-        let encoder = JSONEncoder()
-        encoder.userInfo[Ontology.DateTime.timeZoneOverrideKey] = TimeZone.current
-        encoder.userInfo[JSONLD.omitsNestedTypesKey] = true
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let encoded =
-            isListItem
-            ? try JSONDecoder().decode([Value].self, from: encoder.encode([base]))[0]
-            : try JSONDecoder().decode(Value.self, from: encoder.encode(base))
+        let encoded = try Value(toolOutput: base, isListItem: isListItem)
         guard case .object(var fields) = encoded else { return encoded }
 
         if let rule = event.recurrenceRules?.first {

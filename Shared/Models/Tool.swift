@@ -22,23 +22,46 @@ public struct Tool: Sendable {
         self.inputSchema = inputSchema
         self.annotations = annotations
         self.implementation = { input in
-            let result = try await implementation(input)
-
-            let encoder = JSONEncoder()
-            encoder.userInfo[Ontology.DateTime.timeZoneOverrideKey] =
-                TimeZone.current
-            encoder.userInfo[JSONLD.omitsNestedTypesKey] = true
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-
-            let data = try encoder.encode(result)
-
-            let decoder = JSONDecoder()
-            return try decoder.decode(Value.self, from: data)
+            try Value(toolOutput: try await implementation(input))
         }
     }
 
     public func callAsFunction(_ input: [String: Value]) async throws -> Value {
         try await implementation(input)
+    }
+}
+
+/// A tool argument that the tool can't use. The message says which and why.
+struct ToolInputError: LocalizedError, CustomStringConvertible, Equatable {
+    let message: String
+
+    var errorDescription: String? { message }
+    var description: String { message }
+}
+
+extension JSONEncoder {
+    /// The encoder for tool results: dates in the Mac's time zone, nested JSON-LD values without `@type`,
+    /// and sorted keys.
+    static func toolOutput() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.userInfo[Ontology.DateTime.timeZoneOverrideKey] = TimeZone.current
+        encoder.userInfo[JSONLD.omitsNestedTypesKey] = true
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+}
+
+extension Value {
+    /// A tool result as JSON, encoded with `JSONEncoder.toolOutput()`.
+    ///
+    /// A list item is encoded as an array element, without the `@context` of a root value,
+    /// so that the list can give the context once.
+    init<T: Encodable>(toolOutput value: T, isListItem: Bool = false) throws {
+        let encoder = JSONEncoder.toolOutput()
+        self =
+            isListItem
+            ? try JSONDecoder().decode([Value].self, from: encoder.encode([value]))[0]
+            : try JSONDecoder().decode(Value.self, from: encoder.encode(value))
     }
 }
 

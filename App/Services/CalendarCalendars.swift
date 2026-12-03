@@ -24,7 +24,7 @@ extension CalendarService {
         ) { _ in
             try await self.requireAccess()
             return self.eventStore.calendars(for: .event).map { calendar in
-                var fields = Self.fields(of: calendar)
+                var fields = calendar.toolFields
                 fields["isEditable"] = .bool(calendar.allowsContentModifications)
                 fields["isSubscribed"] = .bool(calendar.isSubscribed)
                 return Value.object(fields)
@@ -56,7 +56,7 @@ extension CalendarService {
         ) { arguments in
             try await self.requireAccess()
             let title = try Self.title(arguments["title"])
-            guard let title else { throw CalendarInputError(message: "title is required.") }
+            guard let title else { throw ToolInputError(message: "title is required.") }
             let color = try CalendarColor.cgColor(from: arguments["color"])
             let source = try self.source(arguments["source"])
 
@@ -66,7 +66,7 @@ extension CalendarService {
             if let color { calendar.cgColor = color }
             try self.eventStore.saveCalendar(calendar, commit: true)
 
-            return Value.object(Self.fields(of: calendar))
+            return Value.object(calendar.toolFields)
         }
 
         Tool(
@@ -94,7 +94,7 @@ extension CalendarService {
             let newTitle = try Self.title(arguments["title"])
             let newColor = try CalendarColor.cgColor(from: arguments["color"])
             guard newTitle != nil || newColor != nil else {
-                throw CalendarInputError(message: "Pass title, color, or both.")
+                throw ToolInputError(message: "Pass title, color, or both.")
             }
 
             if let newTitle { calendar.title = newTitle }
@@ -108,7 +108,7 @@ extension CalendarService {
                 throw error
             }
 
-            return Value.object(Self.fields(of: calendar))
+            return Value.object(calendar.toolFields)
         }
 
         Tool(
@@ -143,38 +143,28 @@ extension CalendarService {
         }
     }
 
-    private static func fields(of calendar: EKCalendar) -> [String: Value] {
-        [
-            "identifier": .string(calendar.calendarIdentifier),
-            "title": .string(calendar.title),
-            "source": .string(calendar.source.title),
-            "color": .string(calendar.color.accessibilityName),
-            "colorHex": CalendarColor.hex(of: calendar).map { .string($0) } ?? .null,
-        ]
-    }
-
     /// A present title argument, which must be a non-empty string.
     private static func title(_ value: Value?) throws -> String? {
         switch value {
         case nil: return nil
         case .string(let title) where !title.isEmpty: return title
-        default: throw CalendarInputError(message: "title must be a non-empty string.")
+        default: throw ToolInputError(message: "title must be a non-empty string.")
         }
     }
 
     /// The event calendar with an identifier, if it allows changes.
     private func modifiableCalendar(_ value: Value?) throws -> EKCalendar {
         guard case .string(let identifier) = value else {
-            throw CalendarInputError(message: "identifier must be a calendar identifier from calendars_list.")
+            throw ToolInputError(message: "identifier must be a calendar identifier from calendars_list.")
         }
         // `calendar(withIdentifier:)` also finds reminder lists, which the Reminders tools own.
         guard let calendar = eventStore.calendar(withIdentifier: identifier),
             calendar.allowedEntityTypes.contains(.event)
         else {
-            throw CalendarInputError(message: "No calendar has the identifier \(identifier).")
+            throw ToolInputError(message: "No calendar has the identifier \(identifier).")
         }
         guard calendar.allowsContentModifications, !calendar.isImmutable else {
-            throw CalendarInputError(message: "Calendar \"\(calendar.title)\" does not allow modifications.")
+            throw ToolInputError(message: "Calendar \"\(calendar.title)\" does not allow modifications.")
         }
         return calendar
     }
@@ -184,7 +174,7 @@ extension CalendarService {
         switch value {
         case nil:
             guard let source = eventStore.defaultCalendarForNewEvents?.source else {
-                throw CalendarInputError(message: "There is no default calendar. Pass source.")
+                throw ToolInputError(message: "There is no default calendar. Pass source.")
             }
             return source
         case .string(let name):
@@ -196,25 +186,17 @@ extension CalendarService {
             case 1: return matches[0]
             case 0:
                 let names = Set(eventStore.calendars(for: .event).map(\.source.title)).sorted()
-                throw CalendarInputError(
+                throw ToolInputError(
                     message:
                         "No account named \"\(name)\" holds event calendars. Accounts: \(names.joined(separator: ", "))."
                 )
             default:
-                throw CalendarInputError(
+                throw ToolInputError(
                     message: "\(matches.count) accounts are named \"\(name)\". Leave source out to use the default."
                 )
             }
         default:
-            throw CalendarInputError(message: "source must be a string.")
+            throw ToolInputError(message: "source must be a string.")
         }
     }
-}
-
-/// A calendar argument that the tools can't use. Nothing was changed.
-struct CalendarInputError: LocalizedError, CustomStringConvertible, Equatable {
-    let message: String
-
-    var errorDescription: String? { message }
-    var description: String { message }
 }

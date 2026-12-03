@@ -8,7 +8,7 @@ final class RecurrenceTests: XCTestCase {
     private func rule(_ text: String) throws -> Recurrence.Spec {
         guard case .rule(let spec) = try Recurrence.parseSpec(text) else {
             XCTFail("\(text) parsed as clear")
-            throw Recurrence.InputError(message: "x")
+            throw ToolInputError(message: "x")
         }
         return spec
     }
@@ -52,7 +52,7 @@ final class RecurrenceTests: XCTestCase {
         ]
         for text in bad {
             XCTAssertThrowsError(try Recurrence.parseSpec(text), text) { error in
-                XCTAssertTrue(error is Recurrence.InputError, "\(text): \(error)")
+                XCTAssertTrue(error is ToolInputError, "\(text): \(error)")
             }
         }
     }
@@ -62,7 +62,7 @@ final class RecurrenceTests: XCTestCase {
     private func setRule(_ value: Value) throws -> EKRecurrenceRule {
         guard case .set(let rule) = try Recurrence.change(from: value) else {
             XCTFail("\(value) cleared the rule")
-            throw Recurrence.InputError(message: "x")
+            throw ToolInputError(message: "x")
         }
         return rule
     }
@@ -122,7 +122,7 @@ final class RecurrenceTests: XCTestCase {
         ]
         for value in bad {
             XCTAssertThrowsError(try Recurrence.change(from: value), "\(value)") { error in
-                XCTAssertTrue(error is Recurrence.InputError, "\(value): \(error)")
+                XCTAssertTrue(error is ToolInputError, "\(value): \(error)")
             }
         }
     }

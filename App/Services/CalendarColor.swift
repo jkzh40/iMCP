@@ -5,13 +5,6 @@ import Foundation
 /// The colors of reminder lists and event calendars, as the tools accept and return them:
 /// one of Reminders' color names or `#RRGGBB`.
 enum CalendarColor {
-    struct InvalidColor: LocalizedError, CustomStringConvertible, Equatable {
-        let message: String
-
-        var errorDescription: String? { message }
-        var description: String { message }
-    }
-
     struct RGB: Equatable {
         var red: Double
         var green: Double
@@ -54,7 +47,7 @@ enum CalendarColor {
         if text.hasPrefix("#"), text.count == 7, let value = UInt32(text.dropFirst(), radix: 16) {
             return RGB(hex: value)
         }
-        throw InvalidColor(message: "Unknown color \"\(string)\". Use \(parameterDescription).")
+        throw ToolInputError(message: "Unknown color \"\(string)\". Use \(parameterDescription).")
     }
 
     /// The color a present `color` argument asks for, or nil when the argument is absent.
@@ -65,7 +58,7 @@ enum CalendarColor {
             let rgb = try parse(text)
             return CGColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
         default:
-            throw InvalidColor(message: "color must be a string.")
+            throw ToolInputError(message: "color must be a string.")
         }
     }
 

@@ -873,10 +873,7 @@ extension MusicService {
     /// - Returns: The ID in uppercase, as Music reports it.
     /// - Throws: An error when the value isn't a persistent ID.
     static func playlistID(from value: Value?) throws -> String {
-        guard let id = value?.stringValue?.uppercased(),
-            id.count == 16,
-            id.allSatisfy(\.isHexDigit)
-        else {
+        guard let id = value?.stringValue.flatMap(persistentID) else {
             throw NSError(
                 domain: "MusicServiceError",
                 code: 14,
@@ -887,6 +884,13 @@ extension MusicService {
             )
         }
         return id
+    }
+
+    /// A Music persistent ID in uppercase, as Music reports it,
+    /// or `nil` unless `string` is 16 hexadecimal digits.
+    static func persistentID(_ string: String) -> String? {
+        let id = string.uppercased()
+        return id.count == 16 && id.allSatisfy(\.isHexDigit) ? id : nil
     }
 
     /// Parses the `offset` and `limit` arguments of `music_playlist_tracks`.
