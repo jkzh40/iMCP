@@ -8,7 +8,7 @@ import Ontology
 private let log = Logger.service("calendar")
 
 final class CalendarService: Service {
-    private let eventStore = EKEventStore()
+    let eventStore = EKEventStore()
 
     static let shared = CalendarService()
 
@@ -22,42 +22,25 @@ final class CalendarService: Service {
         try await eventStore.requestFullAccessToEvents()
     }
 
-    var tools: [Tool] {
-        Tool(
-            name: "calendars_list",
-            description: "List available calendars",
-            inputSchema: .object(
-                properties: [:],
-                additionalProperties: false
-            ),
-            annotations: .init(
-                title: "List Calendars",
-                readOnlyHint: true,
-                openWorldHint: false
+    /// Throws unless the person granted full access to events.
+    func requireAccess() async throws {
+        guard try await eventStore.requestFullAccessToEvents() else {
+            log.error("Calendar access not authorized")
+            throw NSError(
+                domain: "CalendarError",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Calendar access not authorized"]
             )
-        ) { arguments in
-            guard try await self.eventStore.requestFullAccessToEvents() else {
-                log.error("Calendar access not authorized")
-                throw NSError(
-                    domain: "CalendarError",
-                    code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Calendar access not authorized"]
-                )
-            }
-
-            let calendars = self.eventStore.calendars(for: .event)
-
-            return calendars.map { calendar in
-                Value.object([
-                    "title": .string(calendar.title),
-                    "source": .string(calendar.source.title),
-                    "color": .string(calendar.color.accessibilityName),
-                    "isEditable": .bool(calendar.allowsContentModifications),
-                    "isSubscribed": .bool(calendar.isSubscribed),
-                ])
-            }
         }
+    }
 
+    var tools: [Tool] {
+        return calendarTools + eventTools
+    }
+
+    /// The tools that read and change events. `calendarTools` holds the ones for calendars
+    /// (see `CalendarCalendars.swift`).
+    @ToolBuilder private var eventTools: [Tool] {
         Tool(
             name: "events_fetch",
             description: "Get events from the calendar with flexible filtering options",
@@ -103,14 +86,7 @@ final class CalendarService: Service {
                 openWorldHint: false
             )
         ) { arguments in
-            guard try await self.eventStore.requestFullAccessToEvents() else {
-                log.error("Calendar access not authorized")
-                throw NSError(
-                    domain: "CalendarError",
-                    code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Calendar access not authorized"]
-                )
-            }
+            try await self.requireAccess()
 
             // Filter calendars based on provided names
             var calendars = self.eventStore.calendars(for: .event)
@@ -226,13 +202,7 @@ final class CalendarService: Service {
                 events = events.filter { ($0.hasRecurrenceRules) == isRecurring }
             }
 
-            return JSONLDGraph(
-                events.map { event -> Event in
-                    var e = Event(event)
-                    e.identifier = event.eventIdentifier
-                    return e
-                }
-            )
+            return JSONLDGraph(try events.map { try Self.value(for: $0, isListItem: true) })
         }
         Tool(
             name: "events_create",
@@ -351,8 +321,10 @@ final class CalendarService: Service {
                             ]
                         )
                     ),
-                    "hasAlarms": .boolean(),
-                    "isRecurring": .boolean(),
+                    "recurrence": Recurrence.schema(
+                        subject: "event",
+                        note: "Repeats from the event's start."
+                    ),
                 ],
                 required: ["title", "start", "end"],
                 additionalProperties: false
@@ -363,14 +335,7 @@ final class CalendarService: Service {
                 openWorldHint: false
             )
         ) { arguments in
-            guard try await self.eventStore.requestFullAccessToEvents() else {
-                log.error("Calendar access not authorized")
-                throw NSError(
-                    domain: "CalendarError",
-                    code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Calendar access not authorized"]
-                )
-            }
+            try await self.requireAccess()
 
             // Create new event
             let event = EKEvent(eventStore: self.eventStore)
@@ -518,12 +483,14 @@ final class CalendarService: Service {
                 )
             }
 
+            if case .set(let rule) = try arguments["recurrence"].map(Recurrence.change(from:)) {
+                event.recurrenceRules = [rule]
+            }
+
             // Save the event
             try self.eventStore.save(event, span: .thisEvent)
 
-            var result = Event(event)
-            result.identifier = event.eventIdentifier
-            return result
+            return try Self.value(for: event)
         }
 
         Tool(
@@ -555,14 +522,7 @@ final class CalendarService: Service {
                 openWorldHint: false
             )
         ) { arguments in
-            guard try await self.eventStore.requestFullAccessToEvents() else {
-                log.error("Calendar access not authorized")
-                throw NSError(
-                    domain: "CalendarError",
-                    code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Calendar access not authorized"]
-                )
-            }
+            try await self.requireAccess()
 
             guard case .string(let identifier) = arguments["identifier"] else {
                 throw NSError(
@@ -672,7 +632,7 @@ final class CalendarService: Service {
         Tool(
             name: "events_update",
             description:
-                "Update an existing calendar event. Only provide values for properties that need to be changed; omit any properties that should remain unchanged. Passing null clears title, location, notes, url, or alarms. For a recurring event, pass the start date of the occurrence to update.",
+                "Update an existing calendar event. Only provide values for properties that need to be changed; omit any properties that should remain unchanged. Passing null clears title, location, notes, url, alarms, or recurrence. For a recurring event, pass the start date of the occurrence to update.",
             inputSchema: .object(
                 properties: [
                     "identifier": .string(description: "The event identifier"),
@@ -807,6 +767,11 @@ final class CalendarService: Service {
                         ),
                         .null,
                     ]),
+                    "recurrence": Recurrence.schema(
+                        subject: "event",
+                        note:
+                            "Repeats from the event's start. Changing how a recurring event repeats applies to the occurrence and those after it, so it needs span futureEvents."
+                    ),
                     "span": .string(
                         description:
                             "For recurring events: update only this occurrence, or this and all future events",
@@ -824,14 +789,7 @@ final class CalendarService: Service {
                 openWorldHint: false
             )
         ) { arguments in
-            guard try await self.eventStore.requestFullAccessToEvents() else {
-                log.error("Calendar access not authorized")
-                throw NSError(
-                    domain: "CalendarError",
-                    code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Calendar access not authorized"]
-                )
-            }
+            try await self.requireAccess()
 
             guard case .string(let identifier) = arguments["identifier"] else {
                 throw NSError(
@@ -1166,6 +1124,11 @@ final class CalendarService: Service {
                 )
             }
 
+            let newRecurrence = try arguments["recurrence"].map(Recurrence.change(from:))
+            if newRecurrence != nil {
+                try Self.checkRecurrenceChange(eventIsRecurring: event.hasRecurrenceRules, span: span)
+            }
+
             if case .string(let title) = arguments["title"] {
                 event.title = title
             } else if case .null = arguments["title"] {
@@ -1247,12 +1210,62 @@ final class CalendarService: Service {
                 event.alarms = []
             }
 
-            try self.eventStore.save(event, span: span)
+            switch newRecurrence {
+            case nil: break
+            case .set(let rule): event.recurrenceRules = [rule]
+            case .clear: event.recurrenceRules = nil
+            }
 
-            var result = Event(event)
-            result.identifier = event.eventIdentifier
-            return result
+            // EventKit can still reject the change when it saves, such as a rule that the
+            // calendar's account can't store. Roll back so that the shared store doesn't keep
+            // the changes for the next save of anything.
+            do {
+                try self.eventStore.save(event, span: newRecurrence == nil ? span : .futureEvents)
+            } catch {
+                event.rollback()
+                throw error
+            }
+
+            return try Self.value(for: event)
         }
+    }
+
+    /// Throws unless a change to how an event repeats can be saved with `span`.
+    ///
+    /// An event's rule belongs to its whole series, so a change to a recurring event's rule
+    /// splits the series at the occurrence, and `thisEvent` can't carry it.
+    /// A single event becomes a series with either span.
+    static func checkRecurrenceChange(eventIsRecurring: Bool, span: EKSpan) throws {
+        guard eventIsRecurring, span == .thisEvent else { return }
+        throw Recurrence.InputError(
+            message:
+                "Changing how a recurring event repeats applies to the occurrence and those after it. Pass span futureEvents. Nothing was changed."
+        )
+    }
+
+    /// An event as the tools return it: the Schema.org event with its identifier,
+    /// plus its repetition rule, which Schema.org's event doesn't carry.
+    ///
+    /// A list item is encoded as an array element, without the `@context` of a root value,
+    /// so that the list can give the context once.
+    static func value(for event: EKEvent, isListItem: Bool = false) throws -> Value {
+        var base = Event(event)
+        base.identifier = event.eventIdentifier
+
+        let encoder = JSONEncoder()
+        encoder.userInfo[Ontology.DateTime.timeZoneOverrideKey] = TimeZone.current
+        encoder.userInfo[JSONLD.omitsNestedTypesKey] = true
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoded =
+            isListItem
+            ? try JSONDecoder().decode([Value].self, from: encoder.encode([base]))[0]
+            : try JSONDecoder().decode(Value.self, from: encoder.encode(base))
+        guard case .object(var fields) = encoded else { return encoded }
+
+        if let rule = event.recurrenceRules?.first {
+            fields["recurrence"] = Recurrence.value(for: rule)
+        }
+        return .object(fields)
     }
 
     /// inputSchema is advertised, not enforced: a present value of any

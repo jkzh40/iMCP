@@ -95,7 +95,7 @@ enum ServiceRegistry {
         var configs: [ServiceConfig] = [
             ServiceConfig(
                 name: "Calendar",
-                summary: "View, create, update, and delete calendar events.",
+                summary: "View, create, update, and delete calendar events and calendars.",
                 iconName: "calendar",
                 color: .red,
                 service: CalendarService.shared,

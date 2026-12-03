@@ -24,7 +24,7 @@ See [docs/fork-plan.md](docs/fork-plan.md) for what differs and why.
       <img src="Assets/calendar.svg" width="48" height="48" alt="" role="presentation"/>
     </th>
     <td><strong>Calendar</strong></td>
-    <td>View and manage calendar events, including creating new events with customizable settings like recurrence, alarms, and availability status.</td>
+    <td>View and manage calendar events, including repeating events, alarms, and availability status, and create, edit, and delete the calendars themselves.</td>
   </tr>
   <tr>
     <th width="48">
