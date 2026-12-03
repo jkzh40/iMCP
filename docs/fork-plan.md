@@ -426,7 +426,8 @@ employer policy and Apple's program terms.
 Signing model with the paid team:
 
 - Debug builds on this Mac: Automatic, Apple Development, `ZAVJ65P2T8`.
-- Builds installed on `m1`: Developer ID Application, notarized with `notarytool`.
+- Builds installed on `m1`: Developer ID Application, notarized through Xcode's account
+  (`Scripts/release.sh`).
   Developer ID runs on any Mac without device registration. An Apple Development build with
   a provisioning profile runs only on Macs registered to the team.
 - WeatherKit needs a provisioning profile for `com.jkzh40.iMCP` with the WeatherKit
@@ -540,7 +541,7 @@ https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 
 1. **Fork setup.** Each step is one change ([Signing](#signing) lists the details).
    Steps 1–6 and the step 7 export landed on 2026-11-30 (`f0af923`..`01dab81`).
-   Open: notarization credentials (see [Phase 1 status](#phase-1-status)). The early `m1` deploy is deferred (2026-11-30):
+   Notarization landed on 2026-12-02 (see [Phase 1 status](#phase-1-status)). The early `m1` deploy is deferred (2026-11-30):
    development iterates on this Mac first.
    1. Signing settings and `CodeRequirement.teamIdentifier`.
    2. Bundle identifiers (D13).
@@ -594,9 +595,12 @@ Open:
    `com.jkzh40.iMCP` had WeatherKit under Capabilities only. Xcode's automatic signing doesn't
    enable the App Services entry. After enabling WeatherKit under App Services, all four
    Weather tools returned data within minutes, with no profile change needed.
-2. Notarization needs a `notarytool` keychain profile:
-   `xcrun notarytool store-credentials <name>` with an app-specific password or an
-   App Store Connect API key. Then run `KEYCHAIN_PROFILE=<name> Scripts/release.sh notarize`.
+2. Resolved on 2026-12-02: notarization needs no `notarytool` credentials.
+   `Scripts/release.sh notarize` uploads with `xcodebuild -exportArchive` and
+   `destination = upload`, which uses the Apple Account that Xcode is signed in to, then polls
+   `xcodebuild -exportNotarizedApp` for the stapled app. The first run was accepted in about a
+   minute. `spctl` reports `source=Notarized Developer ID` for the app, `imcp-server`, and `imcp`.
+   The notarized Release app served Weather and accepted the trusted `imcp` credential.
 3. The missing Full Disk Access path wasn't exercised at runtime: the Debug app could
    already read Notes and Messages. Why it could isn't verified.
 4. Gatekeeper is disabled on this Mac (`spctl` reports `override=security disabled`),

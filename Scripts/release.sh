@@ -9,24 +9,24 @@ ARCHIVE_PATH="${DIST_DIR}/iMCP.xcarchive"
 EXPORT_DIR="${DIST_DIR}/export"
 APP_BUNDLE="${EXPORT_DIR}/iMCP.app"
 APP_ZIP="${DIST_DIR}/iMCP.zip"
-KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE:-}"
+UPLOAD_DIR="${DIST_DIR}/upload"
 
 print_usage() {
   cat <<'EOF'
 Usage: Scripts/release.sh [command]
 
 Commands:
-  all       archive, export, notarize, and staple (default)
+  all       archive and notarize (default)
   archive   Archive the Release configuration
-  export    Export the archive with Developer ID and check its signature
-  notarize  Submit the exported app to the notary service and staple the ticket
+  export    Export the archive with Developer ID and check its signature, without notarizing
+  notarize  Upload the archive to the notary service, wait, and export the stapled app
   help      Show this help
 
 Environment:
-  KEYCHAIN_PROFILE  notarytool keychain profile (required for notarize),
-                    created with `xcrun notarytool store-credentials`
-  DIST_DIR          Output directory (default: dist)
+  DIST_DIR  Output directory (default: dist)
 
+Notarization uses the Apple Account that Xcode is signed in to
+(Xcode > Settings > Accounts), so it needs no notarytool credentials.
 The result is dist/iMCP.zip, which holds the stapled app.
 EOF
 }
@@ -88,18 +88,56 @@ check_signature() {
   echo "Signed with Developer ID for team ${team}"
 }
 
+# Notarization takes a few minutes. Until it finishes, -exportNotarizedApp fails,
+# so poll it for up to 30 minutes, after which the notary service has stalled
+# or rejected the app.
+NOTARY_POLL_SECONDS=30
+NOTARY_POLL_ATTEMPTS=60
+
 notarize() {
-  if [[ -z "${KEYCHAIN_PROFILE}" ]]; then
-    echo "error: Set KEYCHAIN_PROFILE to a notarytool keychain profile." >&2
-    exit 1
-  fi
-  local submission="${DIST_DIR}/iMCP-notarize.zip"
-  ditto -c -k --keepParent "${APP_BUNDLE}" "${submission}"
-  echo "Submitting to the notary service"
-  xcrun notarytool submit "${submission}" --keychain-profile "${KEYCHAIN_PROFILE}" --wait
-  rm -f "${submission}"
-  xcrun stapler staple "${APP_BUNDLE}"
+  local team options log attempt
+  team="$(team_id)"
+  options="${DIST_DIR}/upload-options.plist"
+  log="${DIST_DIR}/export-notarized.log"
+  cat > "${options}" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>developer-id</string>
+  <key>destination</key>
+  <string>upload</string>
+  <key>signingStyle</key>
+  <string>automatic</string>
+  <key>teamID</key>
+  <string>${team}</string>
+</dict>
+</plist>
+EOF
+  rm -rf "${UPLOAD_DIR}" "${EXPORT_DIR}"
+  echo "Uploading to the notary service"
+  xcodebuild -quiet -exportArchive -archivePath "${ARCHIVE_PATH}" -exportPath "${UPLOAD_DIR}" \
+    -exportOptionsPlist "${options}" -allowProvisioningUpdates
+
+  echo "Waiting for notarization"
+  for ((attempt = 1; attempt <= NOTARY_POLL_ATTEMPTS; attempt++)); do
+    if xcodebuild -exportNotarizedApp -archivePath "${ARCHIVE_PATH}" -exportPath "${EXPORT_DIR}" \
+      > "${log}" 2>&1; then
+      break
+    fi
+    if ((attempt == NOTARY_POLL_ATTEMPTS)); then
+      echo "error: The notarized app wasn't ready after $((NOTARY_POLL_SECONDS * attempt)) seconds." >&2
+      tail -20 "${log}" >&2
+      exit 1
+    fi
+    sleep "${NOTARY_POLL_SECONDS}"
+  done
+
+  check_signature "${team}"
+  xcrun stapler validate "${APP_BUNDLE}"
   spctl --assess --type execute --verbose=2 "${APP_BUNDLE}"
+  rm -f "${APP_ZIP}"
   ditto -c -k --keepParent "${APP_BUNDLE}" "${APP_ZIP}"
   echo "Done: ${APP_ZIP}"
 }
@@ -107,7 +145,6 @@ notarize() {
 case "${1:-all}" in
   all)
     archive
-    export_app
     notarize
     ;;
   archive) archive ;;

@@ -147,8 +147,10 @@ For development, open `iMCP.xcodeproj` and run the iMCP scheme.
 For a notarized Developer ID copy, run:
 
 ```console
-KEYCHAIN_PROFILE=<notarytool profile> Scripts/release.sh
+Scripts/release.sh
 ```
+
+The script notarizes with the Apple Account that Xcode is signed in to.
 
 Then move `dist/export/iMCP.app` to `/Applications`
 and turn on iMCP in System Settings > Privacy & Security > Full Disk Access.
